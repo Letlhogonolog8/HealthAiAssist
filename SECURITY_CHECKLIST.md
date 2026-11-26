@@ -66,8 +66,30 @@
 - [ ] No raw SQL queries (enforced by ORM ✓)
 
 ### Secrets Management
-- [ ] Revoked all exposed API keys (CRITICAL - not yet done)
-- [ ] Git history cleaned of secrets (CRITICAL - not yet done)
+
+> **Verified 2026-11-18.** The repository is public, so the "exposed in git"
+> claims below were checked rather than assumed. Every commit reachable from
+> any ref was searched for OpenAI (`sk-`, `sk-proj-`), Google (`AIza`), GitHub
+> (`ghp_`), Stripe, SendGrid, Slack and AWS key formats, RSA/OpenSSH/PKCS#8
+> private keys, credentialed `postgres://` URLs, and every value ever assigned
+> to `OPENAI_API_KEY`, `TWILIO_AUTH_TOKEN`, `TWILIO_ACCOUNT_SID` and
+> `SESSION_SECRET`. **Every match is a placeholder** (`sk-proj-your-…`,
+> `YOUR_PRIVATE_KEY…`, `localhost` templates). `.env` itself was never
+> committed. GitHub secret scanning reports **0 alerts**.
+>
+> What this does *not* establish: `git filter-repo` rewrote 28 commits on
+> 2026-08-09 (to strip `dataset/`), and this checklist was written the next
+> day. Whether a real key existed in the pre-rewrite history cannot be
+> determined from this clone — those objects are gone locally, and a sampled
+> pre-rewrite SHA is not served by GitHub (422). The search is also
+> pattern-based; a secret in an unusual format could escape it.
+>
+> So: history is clean as far as can be checked, and rotation below is
+> **recommended as a precaution, not confirmed done.** Rotate any credential
+> that was live on or before 2026-08-10.
+
+- [ ] Rotated credentials that were live on or before 2026-08-10 (precaution — no exposure found in current history; not confirmed done)
+- [x] Git history free of real secrets — verified 2026-11-18 (pattern sweep across all refs; GitHub secret scanning 0 alerts)
 - [ ] .env files in .gitignore (✓)
 - [ ] .env.example template created (✓)
 - [ ] No secrets in code (needs audit)
@@ -90,11 +112,11 @@
 - [ ] Secure download with authentication
 
 ### API Keys & Credentials
-- [ ] OpenAI API key - NEEDS ROTATION (exposed in git)
-- [ ] Twilio credentials - NEEDS ROTATION (exposed in git)
-- [ ] Google Calendar credentials - NEEDS ROTATION (exposed in git)
-- [ ] Database password - NEEDS ROTATION (exposed in git)
-- [ ] Session secret - NEEDS ROTATION (weak default)
+- [ ] OpenAI API key - rotate as precaution (no real key found in history, 2026-11-18)
+- [ ] Twilio credentials - rotate as precaution (only placeholders found in history, 2026-11-18)
+- [ ] Google Calendar credentials - rotate as precaution (committed private-key blocks are placeholders, 2026-11-18)
+- [ ] Database password - rotate as precaution (no credentialed URL found in history, 2026-11-18). The Supabase project it belonged to was deleted in November 2026.
+- [ ] Session secret - production refuses to start with fewer than 64 characters; confirm the deployed value is not a copy of a development one
 
 ### Compliance
 - [ ] GDPR data deletion support
@@ -121,24 +143,25 @@
 ## Immediate Actions Required (Before Production Deployment)
 
 ### CRITICAL - Next 24 hours:
-1. **Revoke all compromised credentials immediately:**
-   - [ ] Revoke OpenAI API key
-   - [ ] Revoke Twilio credentials
-   - [ ] Revoke Google Calendar service account
+1. **Rotate credentials as a precaution** (no compromise found — see the
+   2026-11-18 verification under Secrets Management):
+   - [ ] Rotate OpenAI API key
+   - [ ] Rotate Twilio credentials
+   - [ ] Rotate Google Calendar service account key
    - [ ] Rotate database password
    - [ ] Generate new SESSION_SECRET
 
-2. **Clean git history:**
-   - [ ] Backup repository
-   - [ ] Use git-filter-repo to remove .env files
-   - [ ] Force push cleaned repository
-   - [ ] Notify all team members
+2. **Git history:** no purge needed. `.env` was never committed, and every
+   secret-shaped value in history is a placeholder (verified 2026-11-18). A
+   `git filter-repo` rewrite already ran on 2026-08-09 to strip `dataset/`.
+   Do **not** force-push a rewrite on the strength of this item: it would
+   break every clone and buy nothing.
 
-3. **Verify no other secrets in code:**
-   - [ ] Search for API keys in source code
-   - [ ] Search for hardcoded credentials
-   - [ ] Search for private keys
-   - [ ] Search for passwords
+3. **Verify no other secrets in code:** (pattern sweep 2026-11-18 — see Secrets Management)
+   - [x] Search for API keys in source code
+   - [x] Search for hardcoded credentials
+   - [x] Search for private keys
+   - [x] Search for passwords
 
 4. **Update environment configuration:**
    - [ ] Set strong SESSION_SECRET in .env
