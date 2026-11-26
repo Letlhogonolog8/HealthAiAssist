@@ -62,9 +62,9 @@ tests:
               summary: "lung model has flagged almost nothing positive (0% over 6h)"
               runbook: "ops/RUNBOOK.md#predictionratecollapsed"
               description: >-
-                At the deployed lung threshold of 0.30 the flagged fraction on a
-                screening population sits in the tens of percent, and the skin bands
-                escalate 96.7% of malignant lesions. A positive rate under 2% across
+                At the deployed threshold of 0.30 on P(malignant) the lung model
+                flags 25 of 29 malignant nodules on its held-out set, and the skin
+                bands escalate 96.7% of malignant lesions. A positive rate under 2% across
                 50+ scans is not a healthy population, it is a model that has stopped
                 discriminating — a wrong artifact, a preprocessing regression, or a
                 threshold read as 1.0. Treat every negative issued during this window
@@ -122,8 +122,10 @@ tests:
               summary: "skin model is flagging 100% of scans positive"
               runbook: "ops/RUNBOOK.md#predictionratesaturated"
               description: >-
-                Measured specificity is 0.757 (lung) and 0.814 (skin), so even on an
-                all-negative population the expected flag rate is well under 30%.
+                Measured specificity is 0.691 for the serving lung nodule model and
+                0.814 for skin, so on an all-negative population the expected flag
+                rate is roughly 31% and 19% respectively. (0.757 was the legacy lung
+                classifier, withdrawn 2026-09-20; do not reason from it.)
                 Above 80% the triage signal carries no information and the radiology
                 queue is being filled indiscriminately. Same causes as
                 PredictionRateCollapsed, opposite sign.

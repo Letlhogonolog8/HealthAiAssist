@@ -92,9 +92,11 @@ groups:
       # The single most clinically dangerous failure is a model that keeps
       # answering while having quietly become wrong, because nothing else in the
       # stack notices. There is no ground truth at inference time, so the
-      # available proxy is the positive rate: at the deployed lung threshold of
-      # 0.30 on a screening population the flagged fraction should sit in the
-      # low tens of percent. A flagged fraction that collapses towards zero or
+      # available proxy is the positive rate. What that rate should be depends on
+      # the population: the serving lung model characterises nodules a clinician
+      # has already marked as worth marking, so its positive fraction is far
+      # higher than a screening prior would suggest, while skin images arrive
+      # unselected. A flagged fraction that collapses towards zero or
       # saturates towards one is the signature of a broken preprocessing change,
       # a wrong artifact loaded, or a threshold misconfiguration.
       #
@@ -120,9 +122,9 @@ groups:
         annotations:
           summary: "{{ $labels.modality }} model has flagged almost nothing positive ({{ $value | humanizePercentage }} over 6h)"
           description: >-
-            At the deployed lung threshold of 0.30 the flagged fraction on a
-            screening population sits in the tens of percent, and the skin bands
-            escalate 96.7% of malignant lesions. A positive rate under 2% across
+            At the deployed threshold of 0.30 on P(malignant) the lung model
+            flags 25 of 29 malignant nodules on its held-out set, and the skin
+            bands escalate 96.7% of malignant lesions. A positive rate under 2% across
             50+ scans is not a healthy population, it is a model that has stopped
             discriminating — a wrong artifact, a preprocessing regression, or a
             threshold read as 1.0. Treat every negative issued during this window
@@ -145,8 +147,10 @@ groups:
         annotations:
           summary: "{{ $labels.modality }} model is flagging {{ $value | humanizePercentage }} of scans positive"
           description: >-
-            Measured specificity is 0.757 (lung) and 0.814 (skin), so even on an
-            all-negative population the expected flag rate is well under 30%.
+            Measured specificity is 0.691 for the serving lung nodule model and
+            0.814 for skin, so on an all-negative population the expected flag
+            rate is roughly 31% and 19% respectively. (0.757 was the legacy lung
+            classifier, withdrawn 2026-09-20; do not reason from it.)
             Above 80% the triage signal carries no information and the radiology
             queue is being filled indiscriminately. Same causes as
             PredictionRateCollapsed, opposite sign.

@@ -119,7 +119,8 @@ sends a patient home. Assume harm is accruing until proven otherwise.
 ## PredictionRateSaturated
 
 **Means:** over 80% of scans flagged positive across 50+ in 6 hours. Measured
-specificity is 0.757 (lung) and 0.814 (skin), so even an all-negative population
+specificity is 0.691 for the serving lung nodule model and 0.814 for skin, so even
+an all-negative population
 should sit well under 30%.
 
 **Patient impact:** the triage signal is carrying no information and the

@@ -75,10 +75,9 @@ human signed every report.
 | United States | FDA | 510(k) if a predicate exists (several CADt/CADx lung and dermatology devices are cleared); De Novo if not | **[CONFIRM]** predicate search |
 | European Union | Notified Body under EU MDR 2017/745 | Rule 11 places most diagnostic-decision software at Class IIa or higher; a device informing decisions that may cause death or irreversible deterioration reaches IIb/III | **[CONFIRM]** rule application |
 
-**South Africa is the only one that matters for the 25 September 2026 Challenge
-submission.** FDA and EU are recorded here because the classification work is
-shared and doing it once is cheaper than doing it three times — not because they
-are on the critical path.
+**South Africa is the only one that matters for the intended market.** FDA and
+EU are recorded here because the classification work is shared and doing it once
+is cheaper than doing it three times — not because they are on the critical path.
 
 ---
 
@@ -193,10 +192,14 @@ than waiting for a representative dataset that does not exist yet.
 
 ---
 
-## 7. For the 25 September 2026 Challenge submission
+## 7. Posture for any submission or external review
 
-The Challenge is not a regulator and does not require clearance. What it scores
-is credibility, and the correct posture is the one this codebase already takes:
+**The 25 September 2026 Challenge deadline has passed.** This section is kept
+because the posture it describes applies to every external review that
+follows — a later Challenge round, an investor, a hospital procurement
+process, a journal. None of them is a regulator and none requires
+clearance. What each one scores is credibility, and the correct posture is
+the one this codebase already takes:
 
 - State plainly that the device has no clearance in any jurisdiction.
 - Show the pathway is understood — this document.
@@ -205,9 +208,10 @@ is credibility, and the correct posture is the one this codebase already takes:
 - **Do not imply a filing is in progress.** It is not, and a reviewer who checks
   will find that out.
 
-The most valuable thing obtainable before the deadline is not regulatory
-progress. It is the clinical advisor in `docs/CLINICAL_ADVISOR_BRIEF.md`, who
-can speak to clinical utility — the criterion no amount of engineering evidences.
+The most valuable thing still outstanding is not regulatory progress. It is the
+clinical advisor in `docs/CLINICAL_ADVISOR_BRIEF.md`, who can speak to clinical
+utility — the criterion no amount of engineering evidences, and which remains
+unfilled.
 
 ---
 
@@ -225,6 +229,5 @@ can speak to clinical utility — the criterion no amount of engineering evidenc
 promising materially faster is either assuming a lower class than §2 proposes or
 is not counting the clinical study.
 
-Nothing in this timeline blocks the Challenge submission, research use, or
-continued development. It blocks one thing only: use on real patients as a
+Nothing in this timeline blocks research use or continued development. It blocks one thing only: use on real patients as a
 clinical device.
