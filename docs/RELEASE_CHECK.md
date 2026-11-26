@@ -7,7 +7,8 @@ npm run verify:release            # bindings + the suites CI cannot run
 npm run verify:release:bindings   # bindings only — no database needed
 ```
 
-**Owner:** _unassigned — name a person. A check with no owner does not get run._
+**Owner:** Letlhogonolo Matlaela (assigned 2026-11-26). Runs it before every
+deployment, and decides whether a refusal blocks the release.
 
 ---
 
