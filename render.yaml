@@ -17,7 +17,13 @@ services:
     # --legacy-peer-deps matches CI and the Railway build. This dependency tree
     # does not resolve under a plain `npm install` on every npm version, and the
     # failure is a confusing peer-dependency wall rather than a clear error.
-    buildCommand: npm install --legacy-peer-deps && npm run build
+    # The weights are fetched here as well as on the inference service. Model
+    # governance runs in THIS process and fingerprints the artifact on its own
+    # disk before letting a modality serve (server/model-fingerprint.ts); with
+    # no copy here every modality reads 'unknown' and every scan is refused.
+    # fetch-models.sh verifies each file's full SHA-256, so both services hold
+    # byte-identical copies of the measured artifact or the build fails.
+    buildCommand: npm install --legacy-peer-deps && npm run build && bash scripts/fetch-models.sh
     startCommand: npm start
 
     healthCheckPath: /api/ready
@@ -48,10 +54,41 @@ services:
       # comma-separated for multiple keys. The id is not decoration — it is
       # written into every ciphertext so the key can be rotated later.
       #   npm run secrets
+      #
+      # Paste the SAME value already in your .env. The Supabase database holds
+      # rows encrypted under it; a newly generated key makes every one of them
+      # permanently unreadable.
       - key: ENCRYPTION_KEYS
         sync: false
       - key: ENCRYPTION_ACTIVE_KEY_ID
         value: k1
+
+      # Read-only token for the PRIVATE models repository, used at build time
+      # by scripts/fetch-models.sh. A fine-grained token scoped to that one
+      # repository with Contents: Read-only. See docs/DEPLOY_RENDER.md.
+      - key: MODELS_GITHUB_TOKEN
+        sync: false
+
+      # --- Access control: deliberately OFF at first deploy ----------------
+      #
+      # Both are switched on by changing these values, not by deleting them,
+      # so the decision stays visible here.
+      #
+      # MFA_ENFORCE: on 2026-11-30 production had three staff accounts (admin,
+      # doctor, radiologist) and NONE enrolled in MFA. Enforcing now locks all
+      # three out, including the admin who would have to fix it. Sequence:
+      # deploy, each staff account enrols, confirm with the query in
+      # migrations/mfa.sql, then set true.
+      - key: MFA_ENFORCE
+        value: "false"
+      # CARE_RELATIONSHIP_ENFORCE: shadow mode logged 30 would-be blocks, all
+      # from the real radiologist account opening scan explanations, with zero
+      # explicit care relationships. The derivation does not yet cover a
+      # radiologist reviewing the reading queue, so enforcing now stops the
+      # radiologist's core work. Fix the derivation, re-read
+      # CARE_RELATIONSHIP_WOULD_BLOCK in audit_events, then set true.
+      - key: CARE_RELATIONSHIP_ENFORCE
+        value: "false"
 
       # --- Database ---------------------------------------------------------
 
@@ -152,17 +189,40 @@ services:
     name: healthai-inference
     env: python
     plan: standard
-    buildCommand: pip install -r requirements.txt -r inference/requirements.txt
+    # Three steps, in this order:
+    #   1. fetch the weights and verify each SHA-256 (fails the build on a
+    #      mismatch, so an unmeasured model never comes up);
+    #   2. the model stack, pinned in requirements.txt;
+    #   3. the service stack, in a SEPARATE pip call. One combined install
+    #      cannot resolve: TensorFlow 2.13 caps typing-extensions below what
+    #      pydantic 2 needs. Step 3 prints a dependency warning; it is expected
+    #      and the build exits 0.
+    # Verified 2026-11-30 in a python:3.11 replica of exactly this: all three
+    # models load with their recorded fingerprints, outputs match the
+    # measurement stack to within 4e-7, inference pytest 388 passed.
+    buildCommand: bash scripts/fetch-models.sh && pip install -r requirements.txt && pip install -r inference/requirements.txt
     startCommand: uvicorn inference.server:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /healthz
     envVars:
-      # The model artifacts are gitignored, so they have to be mounted or
-      # fetched onto this instance and these must point at wherever they land.
-      # /healthz reports the artifact hash it is actually serving; confirm it
-      # matches the model_version values appearing in medical_scans.
-      - key: SKIN_CANCER_MODEL_PATH
+      # Pinned. TensorFlow 2.13 supports up to Python 3.11; unpinned, Render's
+      # default Python and the newest TensorFlow (2.21, Keras 3) cannot load
+      # these .h5 files at all.
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+
+      # Weights land at the default paths under dataset/, which is where the
+      # services look when no *_MODEL_PATH is set. Deliberately NOT prompted
+      # for: a path variable left blank in the dashboard is read by Python as
+      # an empty path, not as unset, and the model then fails to load.
+      - key: MODELS_GITHUB_TOKEN
         sync: false
-      - key: LUNG_CANCER_MODEL_PATH
+
+      # The key behind de-identified DICOM UID remapping
+      # (inference/uid_remap.py). Generate once with `npm run secrets` and
+      # NEVER change it afterwards: a new salt breaks the link between
+      # de-identified studies already stored. Production had no imaging rows on
+      # 2026-11-30, so the first value is free to choose.
+      - key: DICOM_UID_SALT
         sync: false
       - key: INFERENCE_MAX_QUEUE_DEPTH
         value: 16

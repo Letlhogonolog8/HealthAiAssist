@@ -1,0 +1,14 @@
+# Model weights, pinned by release asset id AND full SHA-256.
+#
+# Read by scripts/fetch-models.sh. The assets are in the PRIVATE repository
+# Letlhogonolog8/HealthAiAssist-models, release models-2026-11-30. The first
+# 12 characters of each hash are the fingerprint recorded against every scan
+# and bound in server/model-governance.ts.
+#
+# Changing a line here is a model change and goes through
+# docs/MODEL_GOVERNANCE.md. Never edit a hash to make a download "pass".
+#
+# asset_id   sha256                                                            destination
+810234607    ed06b8a0468e247cb6306617efc02c63774bb5a85c82993bb8ae6625323f142a  dataset/data/resnet50v2_skin_cancer_model.h5
+810234643    9faf49cdca482b479239e533f63dc16359037839a52fc28dcd1d54880c101ffd  dataset/lung_nodule_model/resnet50v2_lung_nodule_model.h5
+810234642    31315d6a059a1154b1c448a6918b1f01fdac0ae50cc1a3f4661dc91dde92b06d  dataset/lung_cancer_MRI_dataset/resnet50v2_lung_cancer_model.h5
