@@ -258,7 +258,11 @@ jobs:
 
       - name: Install inference dependencies
         run: |
-          python -m pip install --quiet -r requirements.txt -r inference/requirements.txt
+          # Two separate installs, as on Render: one combined call cannot
+          # resolve (TensorFlow 2.13 caps typing-extensions below what
+          # pydantic 2 needs). The second prints an expected dependency warning.
+          python -m pip install --quiet -r requirements.txt
+          python -m pip install --quiet -r inference/requirements.txt
 
       # Started in the background, then waited for. /healthz answers 200 once
       # the app is up whether or not any model loaded, so the wait is on the
