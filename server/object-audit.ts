@@ -60,16 +60,19 @@ export function normaliseUri(value: string): string | null {
   const trimmed = value.trim().replace(/^"|"$/g, '');
   if (!trimmed) return null;
   if (trimmed.startsWith('gs://')) return trimmed;
+  if (trimmed.startsWith('sb://')) return trimmed;
   if (trimmed.startsWith('file://')) {
     return 'file://' + trimmed.slice('file://'.length).replace(/\\/g, '/').replace(/^\/+/, '');
   }
   return null;
 }
 
-/** The scope a URI belongs to: `gs://<bucket>` or `file://`. */
+/** The scope a URI belongs to: `gs://<bucket>`, `sb://<bucket>` or `file://`. */
 export function scopeOf(uri: string): string {
   const gs = /^gs:\/\/([^/]+)\//.exec(uri);
   if (gs) return `gs://${gs[1]}`;
+  const sb = /^sb:\/\/([^/]+)\//.exec(uri);
+  if (sb) return `sb://${sb[1]}`;
   return uri.startsWith('file://') ? 'file://' : 'unknown';
 }
 

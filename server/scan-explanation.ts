@@ -43,6 +43,7 @@ import { infer, isInferenceServerConfigured, InferenceBusyError } from './infere
 import { governanceStatus } from './model-governance';
 import { modelVersionFor, type Modality } from './model-fingerprint';
 import { getSignedScanUrl } from './google-cloud-service';
+import { downloadSupabaseObject } from './supabase-storage';
 import { hasAiAnalysisConsent } from './privacy/ai-analysis-consent';
 
 /** The columns this needs from a medical_scans row. */
@@ -104,6 +105,12 @@ export async function readScanImageBytes(imagePath: string): Promise<Buffer | nu
     const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
     if (!res.ok) return null;
     return Buffer.from(await res.arrayBuffer());
+  }
+
+  if (imagePath.startsWith('sb://')) {
+    // Server-side, so download directly with the service key rather than
+    // minting a signed URL only to fetch it.
+    return downloadSupabaseObject(imagePath);
   }
 
   if (imagePath.startsWith('file://')) {

@@ -139,15 +139,19 @@ async function assertScanStorageConfigured(): Promise<void> {
   }
 
   const { isScanObjectStoreAvailable } = await import('./google-cloud-service');
-  if (!isScanObjectStoreAvailable()) {
+  const { isSupabaseScanStoreAvailable } = await import('./supabase-storage');
+  if (!isScanObjectStoreAvailable() && !isSupabaseScanStoreAvailable()) {
     console.error(
       [
         'FATAL: no durable object store is configured for scan images, and this is a production start.',
         '  Scan images would be written to ephemeral container disk and lost on the next deploy,',
         '  leaving findings with no image behind them.',
-        '  Set GOOGLE_CLOUD_PROJECT_ID, GOOGLE_CLOUD_CLIENT_EMAIL, GOOGLE_CLOUD_PRIVATE_KEY',
-        '  and GOOGLE_CLOUD_SCAN_BUCKET, or set ALLOW_EPHEMERAL_SCAN_STORAGE=true to accept',
-        '  that loss deliberately.',
+        '  Configure ONE of:',
+        '    Supabase Storage: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_SCAN_BUCKET',
+        '    Google Cloud:     GOOGLE_CLOUD_PROJECT_ID, GOOGLE_CLOUD_CLIENT_EMAIL,',
+        '                      GOOGLE_CLOUD_PRIVATE_KEY, GOOGLE_CLOUD_SCAN_BUCKET',
+        '  or set ALLOW_EPHEMERAL_SCAN_STORAGE=true to accept that loss deliberately.',
+        '  Then run `npm run verify:scan-storage` against the same values.',
       ].join('\n')
     );
     process.exit(1);

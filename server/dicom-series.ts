@@ -48,6 +48,11 @@ import {
   type SeriesManifest,
 } from './inference-client';
 import { isScanObjectStoreAvailable, uploadToGoogleCloudStorage } from './google-cloud-service';
+import {
+  isSupabaseScanStoreAvailable,
+  uploadToSupabaseStorage,
+  deleteSupabaseObject,
+} from './supabase-storage';
 
 export interface IngestRejection {
   accepted: false;
@@ -118,6 +123,16 @@ async function storeObject(bytes: Buffer, name: string): Promise<string> {
       );
     }
   }
+  if (isSupabaseScanStoreAvailable()) {
+    try {
+      return await uploadToSupabaseStorage(bytes, name, 'application/dicom');
+    } catch (error) {
+      console.error(
+        'Supabase Storage upload failed during series ingestion; falling back to local disk:',
+        error
+      );
+    }
+  }
   const destination = path.join(process.cwd(), 'uploads', name);
   await fs.promises.mkdir(path.dirname(destination), { recursive: true });
   await fs.promises.writeFile(destination, bytes);
@@ -139,6 +154,15 @@ async function removeObjects(paths: string[]): Promise<void> {
       if (stored.startsWith('file://')) {
         const absolute = path.join(process.cwd(), 'uploads', stored.slice('file://'.length));
         await fs.promises.unlink(absolute).catch(() => {});
+      }
+      // Supabase objects ARE removed: the service key can delete, and the
+      // bucket has no lifecycle rule, so orphans from failed ingestions would
+      // otherwise accumulate against the storage quota.
+      if (stored.startsWith('sb://')) {
+        const outcome = await deleteSupabaseObject(stored);
+        if (!outcome.removed) {
+          console.warn('Could not remove a Supabase object after a failed ingestion:', outcome.reason);
+        }
       }
       // Cloud objects are left to the bucket's lifecycle rule: deleting them
       // here needs a delete permission the upload path does not have, and an

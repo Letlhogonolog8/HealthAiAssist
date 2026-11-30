@@ -147,6 +147,11 @@ import { dirname } from 'path';
 
 import { randomUUID } from 'crypto';
 import { uploadToGoogleCloudStorage, getSignedScanUrl, isScanObjectStoreAvailable } from './google-cloud-service';
+import {
+  isSupabaseScanStoreAvailable,
+  uploadToSupabaseStorage,
+  getSignedSupabaseUrl,
+} from './supabase-storage';
 import { ModelUnavailableError, InputRejectedError, assertModelEnabled, resolveScanType, MODEL_REGISTRY } from './model-availability';
 import { summarise, type ProductionPerformance } from './production-performance';
 import { deliverInBackground } from './notification-delivery';
@@ -215,6 +220,18 @@ async function persistScanImage(
       console.error(
         'Cloud Storage upload failed; falling back to local disk. Check ' +
           'GOOGLE_CLOUD_SCAN_BUCKET and the service account permissions:',
+        error
+      );
+    }
+  }
+
+  if (isSupabaseScanStoreAvailable()) {
+    try {
+      return await uploadToSupabaseStorage(imageBuffer, objectName, file.mimetype);
+    } catch (error) {
+      console.error(
+        'Supabase Storage upload failed; falling back to local disk. Check ' +
+          'SUPABASE_SCAN_BUCKET exists and is private, and the service key:',
         error
       );
     }
@@ -4548,6 +4565,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (scan.imagePath.startsWith('gs://')) {
         // Redirect to a short-lived signed URL rather than proxying the bytes.
         const url = await getSignedScanUrl(scan.imagePath, 10);
+        return res.redirect(302, url);
+      }
+
+      if (scan.imagePath.startsWith('sb://')) {
+        // Same contract as Cloud Storage: authorised above, then a signed URL
+        // that expires in minutes. The bucket itself is private.
+        const url = await getSignedSupabaseUrl(scan.imagePath, 10);
         return res.redirect(302, url);
       }
 

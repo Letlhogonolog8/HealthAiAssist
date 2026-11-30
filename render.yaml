@@ -143,13 +143,26 @@ services:
       - key: GOOGLE_CALENDAR_ID
         sync: false
 
-      # Private bucket for scan images, and the service account that reaches it.
-      #
-      # These are now a hard requirement, not a nicety: the server exits 1 on a
-      # production start without a reachable object store, because the fallback
-      # writes patient imaging to the container filesystem, which on Render does
-      # not survive a redeploy. Set ALLOW_EPHEMERAL_SCAN_STORAGE=true only if
-      # you have decided to accept losing them.
+      # Durable storage for scan images. A hard requirement: the server exits 1
+      # on a production start without one, because the fallback writes patient
+      # imaging to the container filesystem, which on Render does not survive a
+      # redeploy. Configure ONE of the two blocks below, leave the other blank,
+      # then run `npm run verify:scan-storage` locally against the same values.
+      # ALLOW_EPHEMERAL_SCAN_STORAGE=true only if you accept losing the images.
+
+      # Supabase Storage — the chosen store (2026-11-30). A PRIVATE bucket in
+      # the same project as DATABASE_URL. The key must be the service-role or
+      # secret key: the public anon key is refused, because with it deletion
+      # silently does nothing and erasure would report scans removed that are
+      # not. Server-only; never exposed to the browser.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_SCAN_BUCKET
+        sync: false
+
+      # Google Cloud Storage — the alternative; leave blank when using Supabase.
       - key: GOOGLE_CLOUD_SCAN_BUCKET
         sync: false
       - key: GOOGLE_CLOUD_PROJECT_ID

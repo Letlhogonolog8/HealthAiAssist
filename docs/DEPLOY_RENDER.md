@@ -48,7 +48,15 @@ below.
 Production refuses to start without durable storage for scan images. Choose
 one:
 
-- **Google Cloud Storage** (needed before any real patient's scan): a private
+- **Supabase Storage** (chosen 2026-11-30): a **private** bucket in your
+  existing Supabase project. Set `SUPABASE_URL`
+  (`https://<project-ref>.supabase.co`), `SUPABASE_SERVICE_ROLE_KEY` (the
+  **service-role or secret** key; the public anon key is refused on purpose,
+  because with it deletion silently does nothing), and `SUPABASE_SCAN_BUCKET`.
+  Then run **`npm run verify:scan-storage`**. Free-plan limits: 1 GB total, and
+  the project pauses after 7 idle days, which a running deployment prevents
+  through its health checks. Data is in Ireland, like the database (DPIA R-13).
+- **Google Cloud Storage** (the alternative): a private
   bucket plus a service account, then set `GOOGLE_CLOUD_SCAN_BUCKET`,
   `GOOGLE_CLOUD_PROJECT_ID`, `GOOGLE_CLOUD_CLIENT_EMAIL` and
   `GOOGLE_CLOUD_PRIVATE_KEY`. Bucket in **africa-south1 (Johannesburg)**, public

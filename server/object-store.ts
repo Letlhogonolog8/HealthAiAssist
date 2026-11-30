@@ -64,6 +64,15 @@ export async function removeStoredObject(uri: string | null): Promise<RemovalOut
     }
   }
 
+  if (uri.startsWith('sb://')) {
+    try {
+      const { deleteSupabaseObject } = await import('./supabase-storage');
+      return await deleteSupabaseObject(uri);
+    } catch (error: any) {
+      return { removed: false, uri, reason: error?.message ?? 'Supabase delete failed' };
+    }
+  }
+
   return { removed: false, uri, reason: `unrecognised storage scheme` };
 }
 
