@@ -57,6 +57,26 @@ let client: StorageClientLike | null | undefined;
  * bucket. So only a service-role JWT or a new-style secret key is accepted;
  * anything else leaves Supabase Storage unconfigured, loudly.
  */
+/** What kind of key this is, for messages. Never includes any part of the key. */
+export function describeSupabaseKey(key: string): string {
+  const k = key.trim();
+  if (!k) return 'empty';
+  if (k.startsWith('sb_secret_')) return 'a secret key';
+  if (k.startsWith('sb_publishable_')) return 'the publishable key (the public one)';
+  const parts = k.split('.');
+  if (parts.length === 3) {
+    try {
+      const role = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))?.role;
+      if (role === 'service_role') return 'a service_role key';
+      if (role === 'anon') return 'the anon key (the public one)';
+      return `a JWT with role "${role}"`;
+    } catch {
+      return 'a token that does not decode — probably a partial paste';
+    }
+  }
+  return 'an unrecognised format — probably a partial paste';
+}
+
 export function isPrivilegedSupabaseKey(key: string): boolean {
   if (key.startsWith('sb_secret_')) return true;
   if (key.startsWith('sb_publishable_')) return false;
@@ -81,9 +101,9 @@ function configured(): { url: string; key: string; bucket: string } | null {
     if (!warnedUnprivileged) {
       warnedUnprivileged = true;
       console.error(
-        'SUPABASE_SERVICE_ROLE_KEY is not a service-role or secret key (it looks like the ' +
-          'public anon/publishable key). Supabase Storage stays DISABLED: with that key, ' +
-          'deletion silently does nothing and erasure would report scans removed that are not.'
+        `SUPABASE_SERVICE_ROLE_KEY is ${describeSupabaseKey(key)}, not a secret or ` +
+          'service_role key. Supabase Storage stays DISABLED: with a public key, deletion ' +
+          'silently does nothing and erasure would report scans removed that are not.'
       );
     }
     return null;

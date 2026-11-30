@@ -30,6 +30,7 @@ import {
 import {
   isSupabaseScanStoreAvailable,
   isPrivilegedSupabaseKey,
+  describeSupabaseKey,
   uploadToSupabaseStorage,
   getSignedSupabaseUrl,
   deleteSupabaseObject,
@@ -63,10 +64,12 @@ function pickStore(): Store | string {
   }
 
   if (has(sbVars)) {
-    if (!isPrivilegedSupabaseKey(process.env.SUPABASE_SERVICE_ROLE_KEY!.trim())) {
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY!.trim();
+    if (!isPrivilegedSupabaseKey(key)) {
       return (
-        'SUPABASE_SERVICE_ROLE_KEY is the public anon/publishable key, not the service-role ' +
-        'or secret key. Copy the secret key from Supabase → Project Settings → API Keys.'
+        `SUPABASE_SERVICE_ROLE_KEY is ${describeSupabaseKey(key)}, not a secret key. ` +
+        'In Supabase → Project Settings → API Keys, copy the key under "Secret keys" ' +
+        '(it starts with sb_secret_), not the publishable one.'
       );
     }
     if (!isSupabaseScanStoreAvailable()) return 'Supabase Storage did not initialise.';
