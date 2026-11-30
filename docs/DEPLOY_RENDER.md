@@ -51,7 +51,14 @@ one:
 - **Google Cloud Storage** (needed before any real patient's scan): a private
   bucket plus a service account, then set `GOOGLE_CLOUD_SCAN_BUCKET`,
   `GOOGLE_CLOUD_PROJECT_ID`, `GOOGLE_CLOUD_CLIENT_EMAIL` and
-  `GOOGLE_CLOUD_PRIVATE_KEY`.
+  `GOOGLE_CLOUD_PRIVATE_KEY`. Bucket in **africa-south1 (Johannesburg)**, public
+  access prevention **enforced**, **soft delete off** (otherwise an erased scan
+  survives for 7 days), a dedicated service account with **Storage Object User
+  on that bucket only**. Then run **`npm run verify:scan-storage`**: it uploads,
+  reads via a signed URL, confirms the bucket is not public, deletes and confirms
+  deletion. The server's own start-up check only confirms the key *looks* like a
+  PEM; on 2026-11-30 the existing machine-level key passed it and could not be
+  decoded at all.
 - **Demo only:** add `ALLOW_EPHEMERAL_SCAN_STORAGE=true` to the web service.
   Uploaded images are **lost on every redeploy**, leaving results with no image
   behind them. Acceptable for test accounts only.

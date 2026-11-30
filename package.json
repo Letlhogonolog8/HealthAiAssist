@@ -12,6 +12,7 @@
     "test:inference": "node --import tsx --test --test-concurrency=1 --test-timeout=900000 --test-force-exit tests/dicom-series.test.ts tests/detection-candidates.test.ts tests/lung-nodule.test.ts tests/scan-explanation.test.ts",
     "test:inference:ci": "node --import tsx --test --test-concurrency=1 --test-timeout=900000 --test-force-exit tests/dicom-series.test.ts tests/detection-candidates.test.ts",
     "verify:release:bindings": "tsx scripts/verify-release.ts",
+    "verify:scan-storage": "tsx scripts/verify-scan-storage.ts",
     "verify:release": "tsx scripts/verify-release.ts && node --import tsx --test --test-concurrency=1 --test-timeout=900000 --test-force-exit tests/model-governance.test.ts tests/withdrawn-modality.test.ts tests/lung-nodule.test.ts tests/scan-explanation.test.ts tests/fairness.test.ts",
     "db:push": "drizzle-kit push",
     "db:migrate-genomics": "tsx scripts/migrate-genomics.ts",
