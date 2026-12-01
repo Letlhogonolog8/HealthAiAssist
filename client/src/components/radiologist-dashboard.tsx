@@ -72,6 +72,10 @@ interface ScanReview {
   hasImage?: boolean;
   awaitingManualReview?: boolean;
   notes?: string;
+  /** Which model produced the pre-analysis; null where none ran. */
+  modelVersion?: string | null;
+  /** True when a model made a call the reviewer must agree or disagree with. */
+  modelRan?: boolean;
 }
 
 interface CompletedScan {
@@ -91,7 +95,43 @@ interface CompletedScan {
    * mislabelled and blank at the same time.
    */
   aiConfidencePct: number | null;
+  modelVersion?: string | null;
+  aiAgreement?: 'agree' | 'disagree' | 'no_ai_result' | null;
+  aiDisagreementReason?: string | null;
+  triageLevel?: string | null;
+  clinicianTriageLevel?: string | null;
 }
+
+/** A model card, as /api/models/cards returns it: the registry's own words. */
+interface ModelCardLite {
+  scanType: string;
+  enabled: boolean;
+  status?: 'CURRENT' | 'VALIDATION' | 'DISABLED';
+  evaluation?: { sensitivity: number; specificity: number; dataset: string } | null;
+}
+
+/** "3 h", "2 d": how long a scan has waited. Blank for an unparseable date. */
+function waitingFor(iso: string): string {
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return '';
+  const mins = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (mins < 60) return `${mins} min`;
+  const hours = Math.round(mins / 60);
+  if (hours < 48) return `${hours} h`;
+  return `${Math.round(hours / 24)} d`;
+}
+
+const PRIORITY_RANK: Record<string, number> = { urgent: 3, high: 2, medium: 1, low: 0 };
+const PRIORITY_LABEL: Record<string, string> = {
+  urgent: 'Urgent review', high: 'Priority review', medium: 'Indeterminate', low: 'Routine',
+};
+/** Colour carries urgency, never diagnosis. */
+const PRIORITY_CLASS: Record<string, string> = {
+  urgent: 'bg-rose-600 text-white border-rose-600',
+  high: 'bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-950/50 dark:text-rose-200 dark:border-rose-800/60',
+  medium: 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800/60',
+  low: 'bg-muted text-muted-foreground border-border',
+};
 
 export default function RadiologistDashboard({
   user,
@@ -117,12 +157,26 @@ export default function RadiologistDashboard({
     hideLocalTabs && setActiveTab ? setActiveTab(SECTION_TAB[section] ?? 'overview') : setActiveSection(section);
   const [searchText, setSearchText] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<'all' | 'urgent' | 'high' | 'medium' | 'low'>('all');
-  const [sortBy, setSortBy] = useState<'submittedAt' | 'priority' | 'aiConfidence'>('submittedAt');
+  const [sortBy, setSortBy] = useState<'submittedAt' | 'priority' | 'aiConfidence'>('priority');
   const [selectedScan, setSelectedScan] = useState<ScanReview | null>(null);
   const [reportText, setReportText] = useState('');
   const [findings, setFindings] = useState('');
   /** The radiologist's own call, recorded as a specialist_review outcome with the report. */
   const [reportOutcome, setReportOutcome] = useState<'malignant' | 'benign' | 'indeterminate' | ''>('');
+  /** The reviewer's assessment of the model's pre-analysis. Required when a model ran. */
+  const [aiAgreement, setAiAgreement] = useState<'agree' | 'disagree' | ''>('');
+  const [disagreementReason, setDisagreementReason] = useState('');
+  /** The reviewer's own priority, when it differs from the model's. */
+  const [triageOverride, setTriageOverride] = useState<'' | 'low' | 'medium' | 'high'>('');
+  const resetReview = () => {
+    setSelectedScan(null);
+    setReportText('');
+    setFindings('');
+    setReportOutcome('');
+    setAiAgreement('');
+    setDisagreementReason('');
+    setTriageOverride('');
+  };
   const [showStatsModal, setShowStatsModal] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -211,19 +265,38 @@ export default function RadiologistDashboard({
     enabled: !!user?.id
   });
 
+  // The registry's description of each model: status and measured performance,
+  // shown beside the pre-analysis so a reviewer sees what the number rests on.
+  const { data: modelCards } = useQuery<{ models: ModelCardLite[] }>({
+    queryKey: ['/api/models/cards'],
+    queryFn: async () => (await fetch('/api/models/cards', { credentials: 'include' })).json(),
+    staleTime: 5 * 60 * 1000,
+  });
+  const cardFor = (scanType: string) => modelCards?.models?.find((m) => m.scanType === scanType);
+
   // Enhanced submit report mutation with proper error handling
   const submitReportMutation = useMutation({
-    mutationFn: async ({ scanId, findings, recommendation, outcome }: {
+    mutationFn: async ({ scanId, findings, recommendation, outcome, aiAgreement, disagreementReason, clinicianTriageLevel }: {
       scanId: number;
       findings: string;
       recommendation: string;
       outcome?: string;
+      aiAgreement?: string;
+      disagreementReason?: string;
+      clinicianTriageLevel?: string;
     }) => {
       const response = await fetch(`/api/radiologist/scans/${scanId}/report`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ findings, recommendation, ...(outcome ? { outcome } : {}) })
+        body: JSON.stringify({
+          findings,
+          recommendation,
+          ...(outcome ? { outcome } : {}),
+          ...(aiAgreement ? { aiAgreement } : {}),
+          ...(disagreementReason ? { disagreementReason } : {}),
+          ...(clinicianTriageLevel ? { clinicianTriageLevel } : {}),
+        })
       });
       const body = await response.json().catch(() => null);
       if (!response.ok) {
@@ -242,10 +315,7 @@ export default function RadiologistDashboard({
       queryClient.invalidateQueries({ queryKey: ['/api/radiologist/stats'] });
       queryClient.invalidateQueries({ queryKey: ['/api/radiologist/awaiting-outcome'] });
       queryClient.invalidateQueries({ queryKey: ['/api/models/performance'] });
-      setSelectedScan(null);
-      setReportText('');
-      setFindings('');
-      setReportOutcome('');
+      resetReview();
       const verdict =
         body?.modelWasCorrect === true ? ' The model agreed with you.'
         : body?.modelWasCorrect === false ? ' The model disagreed with you; that is now on record.'
@@ -356,8 +426,9 @@ export default function RadiologistDashboard({
     .sort((a, b) => {
       if (sortBy === 'submittedAt') return new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime();
       if (sortBy === 'priority') {
-        const order: Record<string, number> = { urgent: 3, high: 2, medium: 1, low: 0 };
-        return (order[b.priority] ?? 0) - (order[a.priority] ?? 0);
+        // Most urgent first; within a level, whoever has waited longest.
+        return (PRIORITY_RANK[b.priority] ?? 0) - (PRIORITY_RANK[a.priority] ?? 0)
+          || new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime();
       }
       if (sortBy === 'aiConfidence') return (b.aiConfidence ?? 0) - (a.aiConfidence ?? 0);
       return 0;
@@ -500,196 +571,127 @@ export default function RadiologistDashboard({
         </TabsContent>
 
         <TabsContent value="pending" className="space-y-4">
-          <Card className="bg-card border-border">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle className="text-foreground">Pending Scan Reviews</CardTitle>
-                  {/* Said "{filteredPending.length} scans awaiting review",
-                      which drops as you type -- reporting the search result as
-                      though it were the size of the queue. */}
-                  <div className="text-sm text-muted-foreground">
-                    {safePendingScans.length} scan
-                    {safePendingScans.length === 1 ? '' : 's'} awaiting review
-                    {filteredPending.length !== safePendingScans.length &&
-                      ` · ${filteredPending.length} shown`}
-                  </div>
-                </div>
-                <Button
-                  onClick={() => refetchPending()}
-                  variant="outline"
-                  size="sm"
-                  className="border-border text-muted-foreground"
-                >
-                  <RefreshCw className="w-4 h-4 mr-2" />
-                  Refresh
-                </Button>
+          <section className="rounded-xl border border-border bg-card">
+            <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-4">
+              <div className="mr-auto">
+                <h2 className="text-sm font-semibold text-foreground">Waiting for review</h2>
+                {/* The size of the queue, not of the search result. */}
+                <p className="text-xs text-muted-foreground">
+                  {safePendingScans.length} scan{safePendingScans.length === 1 ? '' : 's'}
+                  {filteredPending.length !== safePendingScans.length && ` · ${filteredPending.length} shown`}
+                </p>
               </div>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4">
-                <input
-                  placeholder="Search patient or scan type..."
-                  value={searchText}
-                  onChange={(e) => setSearchText(e.target.value)}
-                  className="bg-muted border border-border rounded px-3 py-2 text-foreground outline-none"
-                />
-                <select
-                  value={priorityFilter}
-                  onChange={(e) => setPriorityFilter(e.target.value as any)}
-                  className="bg-muted border border-border rounded px-3 py-2 text-foreground"
-                >
-                  <option value="all">All priorities</option>
-                  <option value="urgent">Urgent</option>
-                  <option value="high">High</option>
-                  <option value="medium">Medium</option>
-                  <option value="low">Low</option>
-                </select>
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as any)}
-                  className="bg-muted border border-border rounded px-3 py-2 text-foreground"
-                >
-                  <option value="submittedAt">Sort: Newest</option>
-                  <option value="priority">Sort: Priority</option>
-                  <option value="aiConfidence">Sort: AI Confidence</option>
-                </select>
-              </div>
-              {pendingError ? (
-                <div className="text-center py-8">
-                  <AlertTriangle className="w-12 h-12 mx-auto mb-4 text-red-400" />
-                  <h3 className="text-lg font-medium text-red-400 mb-2">Failed to Load Pending Reviews</h3>
-                  <p className="text-muted-foreground mb-4">{pendingError ? (pendingError as Error).message || 'Unknown error' : 'Unknown error'}</p>
-                  <Button 
-                    onClick={handleRefreshPending} 
-                    className="bg-red-600 hover:bg-red-700"
-                  >
-                    Try Again
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {filteredPending.map((scan) => (
-                    <div key={scan.id} className="border border-border rounded-lg p-4 space-y-3 bg-muted hover:bg-muted transition-colors">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <div>
-                            <h4 className="font-medium text-foreground">{scan.patientName}</h4>
-                            <p className="text-sm text-muted-foreground">{scan.scanType}</p>
-                          </div>
-                          <Badge className={getPriorityColor(scan.priority)}>
-                            {scan.priority}
-                          </Badge>
-                        </div>
-                        <div className="text-right">
-                          <div className="text-sm text-muted-foreground">
-                            Submitted: {new Date(scan.submittedAt).toLocaleDateString()}
-                          </div>
-                          {/* Rendered "Dr. {null}" -- a bare "Dr." -- on every
-                              row. A scan records no referring doctor, so there
-                              is nothing to show unless one day there is. */}
-                          {scan.referringDoctor && (
-                            <div className="text-sm text-muted-foreground">
-                              Dr. {scan.referringDoctor}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      
-                      {/*
-                        A scan that no model could analyse is not an AI analysis.
-                        Both cases were drawn in the same blue "AI Analysis" box,
-                        so "No AI result - automated analysis unavailable" was
-                        presented as though it were a finding, with "(Confidence:
-                        %)" after it. They are different situations and the queue
-                        should not make a radiologist read carefully to tell them
-                        apart.
-                      */}
-                      {scan.awaitingManualReview ? (
-                        <div className="bg-amber-900/20 p-3 rounded border border-amber-700">
-                          <div className="flex items-center gap-2 mb-1">
-                            <AlertTriangle className="w-4 h-4 text-amber-400" />
-                            <span className="text-sm font-medium text-amber-300">
-                              No automated analysis
-                            </span>
-                          </div>
-                          <p className="text-sm text-amber-200">
-                            No model could run on this scan, so it carries no AI
-                            result. It depends entirely on your read.
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="bg-blue-900/20 p-3 rounded border border-blue-700">
-                          <div className="flex items-center gap-2 mb-1">
-                            <Brain className="w-4 h-4 text-blue-400" />
-                            <span className="text-sm font-medium text-blue-300">AI Analysis</span>
-                          </div>
-                          <p className="text-sm text-blue-200">
-                            {scan.aiPrediction}
-                            {scan.aiConfidence == null
-                              ? ' (confidence not recorded)'
-                              : ` (Confidence: ${scan.aiConfidence}%)`}
-                          </p>
-                        </div>
-                      )}
+              <input
+                aria-label="Search patient or scan type"
+                placeholder="Search patient or scan type"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                className="h-9 w-56 rounded-md border border-input bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              <select
+                aria-label="Filter by priority"
+                value={priorityFilter}
+                onChange={(e) => setPriorityFilter(e.target.value as any)}
+                className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+              >
+                <option value="all">All priorities</option>
+                <option value="urgent">Urgent</option>
+                <option value="high">Priority</option>
+                <option value="medium">Indeterminate</option>
+                <option value="low">Routine</option>
+              </select>
+              <select
+                aria-label="Sort"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as any)}
+                className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+              >
+                <option value="priority">Most urgent first</option>
+                <option value="submittedAt">Newest first</option>
+                <option value="aiConfidence">Model confidence</option>
+              </select>
+              <Button onClick={() => refetchPending()} variant="outline" size="sm" aria-label="Refresh queue">
+                <RefreshCw className="h-4 w-4" />
+              </Button>
+            </div>
 
-                      <div className="flex gap-2">
-                        <Button 
-                          className="flex-1"
-                          onClick={() => setSelectedScan(scan)}
-                        >
-                          <Image className="w-4 h-4 mr-2" />
-                          Open Viewer
-                        </Button>
-                        <Button 
-                          variant="outline"
-                          onClick={() => {
-                            setSelectedScan(scan);
-                            setReportText('');
-                            setFindings('');
-                          }}
-                          className="border-border text-muted-foreground hover:bg-muted"
-                        >
-                          <FileText className="w-4 h-4 mr-2" />
-                          Add Report
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                  {/*
-                    Tested safePendingScans while the list above renders
-                    filteredPending, so a search or priority filter that matched
-                    nothing produced neither rows nor a message -- a blank panel
-                    that looks like a failed load. The two cases also want
-                    different words: "nothing to review" and "nothing matches
-                    what you typed" are not the same news.
-                  */}
-                  {filteredPending.length === 0 && (
-                    <div className="text-center text-muted-foreground py-8">
-                      <Scan className="w-16 h-16 mx-auto mb-4 opacity-50" />
-                      {safePendingScans.length === 0 ? (
-                        <>
-                          <p className="font-medium">No pending reviews at this time</p>
-                          <p className="text-sm">Great work! You're all caught up.</p>
-                        </>
-                      ) : (
-                        <>
-                          <p className="font-medium">
-                            No scans match this search or filter
-                          </p>
-                          <p className="text-sm">
-                            {safePendingScans.length} scan
-                            {safePendingScans.length === 1 ? ' is' : 's are'} awaiting
-                            review. Clear the filters to see them.
-                          </p>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </CardContent>
-          </Card>
+            {pendingError ? (
+              <div className="px-5 py-10 text-center">
+                <AlertTriangle className="mx-auto mb-3 h-8 w-8 text-red-500" />
+                <p className="text-sm font-medium text-foreground">The queue could not be loaded</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {(pendingError as Error)?.message || 'Unknown error'}. An empty queue here would not mean nothing is waiting.
+                </p>
+                <Button className="mt-4" variant="outline" onClick={handleRefreshPending}>Try again</Button>
+              </div>
+            ) : filteredPending.length === 0 ? (
+              <div className="px-5 py-12 text-center">
+                <CheckCircle className="mx-auto mb-3 h-8 w-8 text-muted-foreground" />
+                {safePendingScans.length === 0 ? (
+                  <>
+                    <p className="text-sm font-medium text-foreground">Nothing is waiting for review</p>
+                    <p className="mt-1 text-sm text-muted-foreground">New scans appear here as they arrive.</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm font-medium text-foreground">No scans match this search or filter</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {safePendingScans.length} scan{safePendingScans.length === 1 ? ' is' : 's are'} waiting. Clear the filters to see them.
+                    </p>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-border text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      <th scope="col" className="px-5 py-2.5">Priority</th>
+                      <th scope="col" className="px-3 py-2.5">Patient</th>
+                      <th scope="col" className="px-3 py-2.5">Scan</th>
+                      <th scope="col" className="px-3 py-2.5">Pre-analysis</th>
+                      <th scope="col" className="px-3 py-2.5 text-right">Waiting</th>
+                      <th scope="col" className="px-5 py-2.5"><span className="sr-only">Action</span></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {filteredPending.map((scan) => (
+                      <tr
+                        key={scan.id}
+                        className="cursor-pointer transition-colors hover:bg-muted/50"
+                        onClick={() => setSelectedScan(scan)}
+                      >
+                        <td className="px-5 py-3">
+                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${PRIORITY_CLASS[scan.priority] ?? PRIORITY_CLASS.low}`}>
+                            {PRIORITY_LABEL[scan.priority] ?? scan.priority}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3 font-medium text-foreground">{scan.patientName}</td>
+                        <td className="px-3 py-3 capitalize text-muted-foreground">{scan.scanType.replace(/_/g, ' ')}</td>
+                        <td className="px-3 py-3">
+                          {/* Two different situations, never drawn alike: a model
+                              call to check, or no automated analysis at all. */}
+                          {scan.awaitingManualReview || !scan.modelRan ? (
+                            <span className="text-muted-foreground">No model · your read only</span>
+                          ) : (
+                            <span className="text-foreground">
+                              {scan.aiConfidence != null ? `${scan.aiConfidence}% model confidence` : 'Model call recorded'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{waitingFor(scan.submittedAt)}</td>
+                        <td className="px-5 py-3 text-right">
+                          <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); setSelectedScan(scan); }}>
+                            Review
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
         </TabsContent>
 
         <TabsContent value="completed" className="space-y-4">
@@ -753,6 +755,28 @@ export default function RadiologistDashboard({
                         </div>
                       </div>
                       
+                      {/* What the reviewer made of the model's call. */}
+                      {scan.aiAgreement && (
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className={`rounded-full border px-2 py-0.5 font-medium ${
+                            scan.aiAgreement === 'disagree'
+                              ? 'border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200'
+                              : 'border-border bg-card text-muted-foreground'
+                          }`}>
+                            {scan.aiAgreement === 'agree' ? 'Agreed with model'
+                              : scan.aiAgreement === 'disagree' ? 'Disagreed with model' : 'No model result'}
+                          </span>
+                          {scan.clinicianTriageLevel && (
+                            <span className="rounded-full border border-border bg-card px-2 py-0.5 text-muted-foreground">
+                              Priority set to {PRIORITY_LABEL[scan.clinicianTriageLevel]?.toLowerCase() ?? scan.clinicianTriageLevel}
+                            </span>
+                          )}
+                          {scan.modelVersion && <span className="text-muted-foreground">{scan.modelVersion}</span>}
+                        </div>
+                      )}
+                      {scan.aiDisagreementReason && (
+                        <p className="text-xs text-muted-foreground">Reason: {scan.aiDisagreementReason}</p>
+                      )}
                       <div className="bg-muted p-3 rounded">
                         <div className="text-sm font-medium mb-1 text-muted-foreground">Findings:</div>
                         <p className="text-sm text-foreground">
@@ -764,9 +788,9 @@ export default function RadiologistDashboard({
                           got an empty green panel headed "Recommendation:" --
                           which reads as a recommendation that says nothing. */}
                       {scan.recommendation && (
-                        <div className="bg-green-900/20 p-3 rounded border border-green-700">
-                          <div className="text-sm font-medium mb-1 text-green-300">Recommendation:</div>
-                          <p className="text-sm text-green-200">{scan.recommendation}</p>
+                        <div className="rounded border border-border p-3">
+                          <div className="mb-1 text-sm font-medium text-muted-foreground">Recommendation:</div>
+                          <p className="text-sm text-foreground">{scan.recommendation}</p>
                         </div>
                       )}
                     </div>
@@ -791,193 +815,224 @@ export default function RadiologistDashboard({
 
       </Tabs>
 
-      {/* Enhanced Scan Review Modal */}
-      <Dialog open={!!selectedScan} onOpenChange={() => { setSelectedScan(null); setReportOutcome(''); }}>
-        <DialogContent aria-describedby={undefined} className="bg-card border-border max-w-4xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="text-foreground flex items-center">
-              <Brain className="w-5 h-5 mr-2" />
-              Scan Review - {selectedScan?.patientName}
-            </DialogTitle>
-          </DialogHeader>
-          {selectedScan && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label className="text-muted-foreground">Patient</Label>
-                  <p className="text-foreground font-medium">{selectedScan.patientName}</p>
-                </div>
-                <div>
-                  <Label className="text-muted-foreground">Scan Type</Label>
-                  <p className="text-foreground">{selectedScan.scanType}</p>
-                </div>
-                <div>
-                  <Label className="text-muted-foreground">Priority</Label>
-                  <Badge className={getPriorityColor(selectedScan.priority)}>
-                    {selectedScan.priority}
-                  </Badge>
-                </div>
-                <div>
-                  <Label className="text-muted-foreground">Referring Doctor</Label>
-                  {/* "Dr. " followed by nothing, on every scan. */}
-                  <p className="text-foreground">
-                    {selectedScan.referringDoctor
-                      ? `Dr. ${selectedScan.referringDoctor}`
-                      : 'Not recorded'}
-                  </p>
-                </div>
-                <div>
-                  <Label className="text-muted-foreground">Submitted</Label>
-                  <p className="text-foreground">{new Date(selectedScan.submittedAt).toLocaleDateString()}</p>
-                </div>
-              </div>
-              
-              {/*
-                The image.
+      {/*
+        Scan review: the image on the left, the model's pre-analysis and the
+        reviewer's assessment on the right, so the call being checked is never
+        out of sight of the image it was made on.
+      */}
+      <Dialog open={!!selectedScan} onOpenChange={(open) => { if (!open) resetReview(); }}>
+        <DialogContent aria-describedby={undefined} className="max-w-6xl max-h-[92vh] overflow-y-auto p-0">
+          {selectedScan && (() => {
+            const card = cardFor(selectedScan.scanType);
+            const modelRan = !!selectedScan.modelRan && !selectedScan.awaitingManualReview;
+            const needsAgreement = modelRan && !aiAgreement;
+            const needsReason = aiAgreement === 'disagree' && !disagreementReason.trim();
+            const canSubmit = !!findings.trim() && !!reportText.trim() && !needsAgreement && !needsReason && !submitReportMutation.isPending;
+            return (
+              <>
+                <DialogHeader className="border-b border-border px-6 py-4">
+                  <DialogTitle className="flex flex-wrap items-center gap-3 text-base">
+                    <span className="text-foreground">{selectedScan.patientName}</span>
+                    <span className="capitalize text-muted-foreground font-normal">{selectedScan.scanType.replace(/_/g, ' ')}</span>
+                    <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${PRIORITY_CLASS[selectedScan.priority] ?? PRIORITY_CLASS.low}`}>
+                      {PRIORITY_LABEL[selectedScan.priority] ?? selectedScan.priority}
+                    </span>
+                    <span className="text-xs font-normal text-muted-foreground">
+                      Waiting {waitingFor(selectedScan.submittedAt)} · submitted {new Date(selectedScan.submittedAt).toLocaleString()}
+                    </span>
+                  </DialogTitle>
+                </DialogHeader>
 
-                This dialog is what the button labelled "Open Viewer" opens, and
-                it contained no viewer: patient details, the AI verdict and two
-                textareas. A radiologist was being asked to write findings on a
-                scan the interface never showed them.
-
-                GET /api/scans/:id/image already existed and enforces its own
-                access check; nothing was calling it from here.
-              */}
-              <div className="rounded border border-border bg-background overflow-hidden">
-                {selectedScan.hasImage === false ? (
-                  <div className="p-8 text-center">
-                    <Image className="w-10 h-10 mx-auto mb-3 text-muted-foreground" />
-                    <p className="text-sm font-medium text-muted-foreground">No image stored</p>
-                    <p className="mt-1 text-xs text-muted-foreground max-w-sm mx-auto">
-                      This scan has no image on file, so there is nothing to display.
-                      Any report written here rests on the record alone.
-                    </p>
+                <div className="grid gap-0 lg:grid-cols-[1.15fr_1fr]">
+                  {/* ── Image ── */}
+                  <div className="space-y-4 border-b border-border p-6 lg:border-b-0 lg:border-r">
+                    <div className="overflow-hidden rounded-lg border border-border bg-black">
+                      {selectedScan.hasImage === false ? (
+                        <div className="bg-card p-10 text-center">
+                          <Image className="mx-auto mb-3 h-10 w-10 text-muted-foreground" />
+                          <p className="text-sm font-medium text-foreground">No image stored</p>
+                          <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">
+                            Any report written here rests on the record alone.
+                          </p>
+                        </div>
+                      ) : (
+                        <img
+                          src={`/api/scans/${selectedScan.id}/image`}
+                          alt={`${selectedScan.scanType} scan for ${selectedScan.patientName}`}
+                          className="max-h-[55vh] w-full object-contain"
+                        />
+                      )}
+                    </div>
+                    {selectedScan.hasImage !== false && (
+                      <ScanExplanation scanId={selectedScan.id} hasModelResult={modelRan && selectedScan.aiConfidence != null} />
+                    )}
                   </div>
-                ) : (
-                  <img
-                    src={`/api/scans/${selectedScan.id}/image`}
-                    alt={`${selectedScan.scanType} scan for ${selectedScan.patientName}`}
-                    className="w-full max-h-[45vh] object-contain bg-black"
-                  />
-                )}
-              </div>
 
-              {/*
-                Where the model looked. Built into the inference service from
-                the start and never requested by any client until this. Hidden
-                when there is no image, since there is nothing to draw over.
-              */}
-              {selectedScan.hasImage !== false && (
-                <ScanExplanation
-                  scanId={selectedScan.id}
-                  hasModelResult={!selectedScan.awaitingManualReview && selectedScan.aiConfidence != null}
-                />
-              )}
+                  {/* ── Pre-analysis and assessment ── */}
+                  <div className="space-y-5 p-6">
+                    <section className="rounded-lg border border-border">
+                      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+                        <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                          <Brain className="h-4 w-4 text-muted-foreground" /> Model pre-analysis
+                        </h3>
+                        {modelRan && card?.status && (
+                          <span className="rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                            {card.status === 'VALIDATION' ? 'Under validation' : card.status === 'CURRENT' ? 'Internally validated' : card.status}
+                          </span>
+                        )}
+                      </div>
+                      {modelRan ? (
+                        <div className="space-y-2 px-4 py-3 text-sm">
+                          <p className="text-foreground">{selectedScan.aiPrediction}</p>
+                          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                            <dt>Model</dt><dd className="text-foreground">{selectedScan.modelVersion ?? 'Not recorded'}</dd>
+                            <dt>Confidence</dt><dd className="text-foreground">{selectedScan.aiConfidence != null ? `${selectedScan.aiConfidence}% (not accuracy)` : 'Not recorded'}</dd>
+                            {card?.evaluation && (
+                              <>
+                                <dt>Measured on test set</dt>
+                                <dd className="text-foreground">
+                                  sensitivity {(card.evaluation.sensitivity * 100).toFixed(1)}%, specificity {(card.evaluation.specificity * 100).toFixed(1)}%
+                                </dd>
+                              </>
+                            )}
+                          </dl>
+                          <p className="text-xs text-muted-foreground">
+                            Decision support for your review, not a diagnosis. Limitations are on the model card.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="px-4 py-3 text-sm">
+                          <p className="font-medium text-foreground">No automated analysis</p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            No validated model could run on this scan, so it carries no AI result. It depends entirely on your read.
+                          </p>
+                        </div>
+                      )}
+                    </section>
 
-              <div className="bg-blue-900/20 p-4 rounded border border-blue-700">
-                <div className="flex items-center gap-2 mb-2">
-                  <Brain className="w-4 h-4 text-blue-400" />
-                  <span className="text-blue-300 font-medium">AI Analysis</span>
-                </div>
-                <p className="text-blue-200">{selectedScan.aiPrediction}</p>
-                <p className="text-blue-300 text-sm mt-1">
-                  {selectedScan.aiConfidence == null
-                    ? 'Confidence not recorded'
-                    : `Confidence: ${selectedScan.aiConfidence}%`}
-                </p>
-              </div>
+                    {modelRan && (
+                      <fieldset className="space-y-2.5">
+                        <legend className="text-sm font-medium text-foreground">
+                          Do you agree with the pre-analysis? <span className="text-red-600 dark:text-red-400">*</span>
+                        </legend>
+                        <div className="grid grid-cols-2 gap-2">
+                          {(['agree', 'disagree'] as const).map((v) => (
+                            <button
+                              key={v}
+                              type="button"
+                              aria-pressed={aiAgreement === v}
+                              onClick={() => setAiAgreement(v)}
+                              className={`rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
+                                aiAgreement === v
+                                  ? 'border-primary bg-primary/10 text-foreground'
+                                  : 'border-border bg-card text-muted-foreground hover:bg-muted'
+                              }`}
+                            >
+                              {v === 'agree' ? 'Agree' : 'Disagree'}
+                            </button>
+                          ))}
+                        </div>
+                        {aiAgreement === 'disagree' && (
+                          <div>
+                            <Label htmlFor="disagreement-reason" className="text-xs text-muted-foreground">
+                              Why? Recorded with the model version so disagreements can be studied. <span className="text-red-600 dark:text-red-400">*</span>
+                            </Label>
+                            <Textarea
+                              id="disagreement-reason"
+                              value={disagreementReason}
+                              onChange={(e) => setDisagreementReason(e.target.value)}
+                              rows={2}
+                              className="mt-1.5"
+                              placeholder="What the model got wrong"
+                            />
+                          </div>
+                        )}
+                      </fieldset>
+                    )}
 
-              <div className="space-y-4">
-                <div>
-                  <Label className="text-foreground">Clinical Findings</Label>
-                  <Textarea
-                    value={findings}
-                    onChange={(e) => setFindings(e.target.value)}
-                    placeholder="Enter your clinical findings..."
-                    className="bg-muted border-border text-foreground mt-2"
-                    rows={4}
-                  />
-                </div>
-                <div>
-                  <Label className="text-foreground">Recommendation</Label>
-                  <Textarea
-                    value={reportText}
-                    onChange={(e) => setReportText(e.target.value)}
-                    placeholder="Enter your recommendations..."
-                    className="bg-muted border-border text-foreground mt-2"
-                    rows={3}
-                  />
-                </div>
-
-                {/*
-                  What is it? Asked here, once, at the moment the radiologist
-                  knows — not later in another tab. This is the row the
-                  production-accuracy figures are computed from; without it
-                  they stay at "not yet" forever.
-                */}
-                <div>
-                  <Label className="text-foreground">What is it? <span className="text-muted-foreground font-normal">(optional — recorded as your specialist review)</span></Label>
-                  <div className="grid grid-cols-3 gap-2 mt-2">
-                    {([
-                      ['malignant', 'Malignant', 'bg-red-900/50 text-red-200 border-red-700'],
-                      ['benign', 'Benign', 'bg-emerald-900/50 text-emerald-200 border-emerald-700'],
-                      ['indeterminate', 'Indeterminate', 'bg-amber-900/50 text-amber-200 border-amber-700'],
-                    ] as const).map(([value, label, tone]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        aria-pressed={reportOutcome === value}
-                        onClick={() => setReportOutcome(reportOutcome === value ? '' : value)}
-                        className={`rounded border px-3 py-2 text-sm transition-colors ${
-                          reportOutcome === value
-                            ? tone
-                            : 'border-border bg-card text-muted-foreground hover:bg-muted'
-                        }`}
+                    <div>
+                      <Label htmlFor="triage-override" className="text-sm font-medium text-foreground">
+                        Priority <span className="font-normal text-muted-foreground">(change only to override)</span>
+                      </Label>
+                      <select
+                        id="triage-override"
+                        value={triageOverride}
+                        onChange={(e) => setTriageOverride(e.target.value as any)}
+                        className="mt-1.5 h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
                       >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-1.5">
-                    Append-only. A biopsy or pathology result recorded later outranks this and does
-                    not replace it. Leave blank if you are not making a call.
-                  </p>
-                </div>
-              </div>
+                        <option value="">Keep: {PRIORITY_LABEL[selectedScan.priority] ?? selectedScan.priority}</option>
+                        <option value="high">Priority review</option>
+                        <option value="medium">Indeterminate</option>
+                        <option value="low">Routine</option>
+                      </select>
+                    </div>
 
-              <div className="flex justify-end space-x-2 pt-4 border-t border-border">
-                <Button
-                  variant="outline"
-                  onClick={() => { setSelectedScan(null); setReportOutcome(''); }}
-                  className="border-border text-muted-foreground"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  onClick={() => {
-                    if (findings && reportText) {
-                      submitReportMutation.mutate({
-                        scanId: selectedScan.id,
-                        findings,
-                        recommendation: reportText,
-                        ...(reportOutcome ? { outcome: reportOutcome } : {}),
-                      });
-                    } else {
-                      toast({
-                        title: "Missing Information",
-                        description: "Please fill in both findings and recommendations.",
-                        variant: "destructive"
-                      });
-                    }
-                  }}
-                  disabled={!findings || !reportText || submitReportMutation.isPending}
-                  className=""
-                >
-                  {submitReportMutation.isPending ? 'Submitting...' : 'Submit Report'}
-                </Button>
-              </div>
-            </div>
-          )}
+                    <div>
+                      <Label htmlFor="findings" className="text-sm font-medium text-foreground">Findings <span className="text-red-600 dark:text-red-400">*</span></Label>
+                      <Textarea id="findings" value={findings} onChange={(e) => setFindings(e.target.value)} rows={4} className="mt-1.5" placeholder="What you see" />
+                    </div>
+                    <div>
+                      <Label htmlFor="recommendation" className="text-sm font-medium text-foreground">Recommendation <span className="text-red-600 dark:text-red-400">*</span></Label>
+                      <Textarea id="recommendation" value={reportText} onChange={(e) => setReportText(e.target.value)} rows={3} className="mt-1.5" placeholder="Next step for the referring clinician" />
+                    </div>
+
+                    {/* The adjudication: asked once, at the moment the reviewer
+                        knows. Append-only; pathology recorded later outranks it. */}
+                    <div>
+                      <div className="text-sm font-medium text-foreground">
+                        Your call <span className="font-normal text-muted-foreground">(optional, recorded as specialist review)</span>
+                      </div>
+                      <div className="mt-1.5 grid grid-cols-3 gap-2">
+                        {([['malignant', 'Malignant'], ['benign', 'Benign'], ['indeterminate', 'Indeterminate']] as const).map(([value, label]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            aria-pressed={reportOutcome === value}
+                            onClick={() => setReportOutcome(reportOutcome === value ? '' : value)}
+                            className={`rounded-md border px-3 py-2 text-sm transition-colors ${
+                              reportOutcome === value
+                                ? 'border-primary bg-primary/10 text-foreground font-medium'
+                                : 'border-border bg-card text-muted-foreground hover:bg-muted'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
+                      <p className="text-xs text-muted-foreground">
+                        {needsAgreement ? 'Say whether you agree with the model first.'
+                          : needsReason ? 'Give a reason for disagreeing.'
+                          : !findings.trim() || !reportText.trim() ? 'Findings and a recommendation are required.'
+                          : 'Signed with your name and the time.'}
+                      </p>
+                      <div className="flex gap-2">
+                        <Button variant="outline" onClick={resetReview}>Cancel</Button>
+                        <Button
+                          disabled={!canSubmit}
+                          onClick={() =>
+                            submitReportMutation.mutate({
+                              scanId: selectedScan.id,
+                              findings,
+                              recommendation: reportText,
+                              ...(reportOutcome ? { outcome: reportOutcome } : {}),
+                              ...(modelRan && aiAgreement ? { aiAgreement } : {}),
+                              ...(aiAgreement === 'disagree' ? { disagreementReason: disagreementReason.trim() } : {}),
+                              ...(triageOverride ? { clinicianTriageLevel: triageOverride } : {}),
+                            })
+                          }
+                        >
+                          {submitReportMutation.isPending ? 'Signing off…' : 'Sign off report'}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </>
+            );
+          })()}
         </DialogContent>
       </Dialog>
 

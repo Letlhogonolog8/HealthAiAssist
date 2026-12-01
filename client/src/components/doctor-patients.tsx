@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import PatientTimeline from './patient-timeline';
 import { useQuery } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -81,6 +82,7 @@ export default function DoctorPatients({ user, onSectionChange }: { user: any; o
    * failing database rendered as "0 patients" — a clinician cannot tell a panel
    * that is genuinely empty from one the server refused to send.
    */
+  const [timelineFor, setTimelineFor] = useState<{ id: number; name: string } | null>(null);
   const { data: patients = [], isLoading, isError, error } = useQuery<Patient[]>({
     queryKey: ['/api/doctor/patients'],
     queryFn: async () => {
@@ -258,10 +260,12 @@ export default function DoctorPatients({ user, onSectionChange }: { user: any; o
                           size="sm"
                           variant="outline"
                           className="text-muted-foreground border-border hover:bg-muted"
-                          onClick={() => onSectionChange?.('reports', { patientId: patient.id, patientName: patient.name })}
+                          onClick={() => setTimelineFor({ id: patient.id, name: patient.name })}
                         >
+                          {/* Was "Records", which opened the doctor's own
+                              reports page rather than this patient's record. */}
                           <FileText className="w-3 h-3 mr-1" />
-                          Records
+                          Timeline
                         </Button>
                         <Button
                           size="sm"
@@ -318,6 +322,7 @@ export default function DoctorPatients({ user, onSectionChange }: { user: any; o
           </p>
         </CardContent>
       </Card>
+      <PatientTimeline patient={timelineFor} onClose={() => setTimelineFor(null)} />
     </div>
   );
 }

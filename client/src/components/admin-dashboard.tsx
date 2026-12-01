@@ -58,6 +58,10 @@ interface DashboardData {
     patients: number;
     activeUsers: number;
     newUsersToday: number;
+    /** Non-patient accounts, and how many have enrolled a second factor. */
+    staffTotal?: number | null;
+    staffMfaEnrolled?: number | null;
+    mfaEnforced?: boolean | null;
     list: Array<{
       id: number;
       username: string;
@@ -66,6 +70,7 @@ interface DashboardData {
       role: string;
       isActive: boolean;
       specialization?: string;
+      mfaEnabled?: boolean;
     }>;
   };
   staff: Array<{
@@ -228,6 +233,9 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
           patients: (metrics.patients ?? computedMetrics.patients) || 0,
           activeUsers: (metrics.activeUsers ?? computedMetrics.activeUsers) || 0,
           newUsersToday: (metrics.newUsersToday ?? computedMetrics.newUsersToday) || 0,
+          staffTotal: metrics.staffTotal ?? null,
+          staffMfaEnrolled: metrics.staffMfaEnrolled ?? null,
+          mfaEnforced: metrics.mfaEnforced ?? null,
           list: userList
         };
 
@@ -770,7 +778,7 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
 
       {activeSection === 'overview' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
             <StatTile
               label="Users"
               icon={Users}
@@ -778,11 +786,13 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
               hint={dashboardData?.users.newUsersToday != null ? `${dashboardData.users.newUsersToday} joined today` : undefined}
               onClick={() => go('users')}
             />
+            {/* Was "Scans in progress" (result still 'Processing', almost
+                always 0) with a hint calling uploads "completed today". */}
             <StatTile
-              label="Scans in progress"
+              label="Awaiting review"
               icon={Activity}
-              value={formatStat(dashboardData?.stats.activeScans)}
-              hint={dashboardData?.stats.dailyScans != null ? `${dashboardData.stats.dailyScans} completed today` : undefined}
+              value={formatStat((dashboardData?.stats as any)?.awaitingReview)}
+              hint={dashboardData?.stats.dailyScans != null ? `${dashboardData.stats.dailyScans} uploaded today` : undefined}
               onClick={() => go('analytics')}
             />
             <StatTile
@@ -791,6 +801,31 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
               value={formatStat(critical)}
               tone={(critical ?? 0) > 0 ? 'critical' : 'neutral'}
               hint={(critical ?? 0) > 0 ? 'Awaiting clinician review' : 'None awaiting review'}
+            />
+            <StatTile
+              label="Staff with MFA"
+              icon={Shield}
+              value={
+                dashboardData?.users.staffTotal != null && dashboardData?.users.staffMfaEnrolled != null
+                  ? `${dashboardData.users.staffMfaEnrolled} of ${dashboardData.users.staffTotal}`
+                  : '—'
+              }
+              tone={
+                dashboardData?.users.staffTotal != null &&
+                (dashboardData.users.staffMfaEnrolled ?? 0) < dashboardData.users.staffTotal
+                  ? 'attention'
+                  : 'neutral'
+              }
+              /* Enforcing before every staff account has enrolled locks the
+                 unenrolled out, the admin included. */
+              hint={
+                dashboardData?.users.mfaEnforced
+                  ? 'Enforcement is on'
+                  : (dashboardData?.users.staffMfaEnrolled ?? 0) < (dashboardData?.users.staffTotal ?? 0)
+                    ? 'Enforcement off: enrol everyone first'
+                    : 'All enrolled: enforcement can be switched on'
+              }
+              onClick={() => go('users')}
             />
             <StatTile
               label="Models serving"
@@ -820,7 +855,12 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
                         </span>
                         <div className="min-w-0 flex-1">
                           <p className="text-sm text-foreground">{activity.message}</p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">{activity.timestamp}</p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {/* An ISO instant was printed verbatim. */}
+                            {Number.isNaN(new Date(activity.timestamp).getTime())
+                              ? activity.timestamp
+                              : new Date(activity.timestamp).toLocaleString()}
+                          </p>
                         </div>
                       </li>
                     );
@@ -1148,20 +1188,23 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
                 ) : (
                   <div className="grid gap-4">
                     {filteredUsers.map((user) => (
-                      <Card key={user.id} className="border-l-4" style={{
-                        borderLeftColor: user.role === 'admin' ? '#ef4444' : 
-                                        user.role === 'doctor' ? '#3b82f6' : 
-                                        user.role === 'radiologist' ? '#8b5cf6' : 
-                                        '#22c55e'
-                      }}>
+                      <Card key={user.id}>
                         <CardContent className="p-4">
                           <div className="flex items-center justify-between">
                             <div className="space-y-2">
                               <div className="flex items-center gap-3">
                                 <h3 className="font-semibold text-lg">{user.fullName}</h3>
-                                <Badge variant={user.isActive ? "default" : "secondary"}>
+                                <Badge variant="outline">
                                   {user.role.charAt(0).toUpperCase() + user.role.slice(1)}
                                 </Badge>
+                                {user.role !== 'patient' && (
+                                  user.mfaEnabled ? (
+                                    <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs text-foreground">MFA enrolled</span>
+                                  ) : (
+                                    <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">No MFA</span>
+                                  )
+                                )}
+                                {!user.isActive && <span className="text-xs text-muted-foreground">Inactive</span>}
                               </div>
                               <div className="space-y-1 text-sm text-muted-foreground">
                                 <div className="flex items-center gap-2">

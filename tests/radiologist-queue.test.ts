@@ -216,7 +216,10 @@ describe('the review queue can see what is waiting', { timeout: TIMEOUT }, () =>
     assert.equal(row.scanType, 'lung');
     // Reported "Analysis in progress" for every row, because the only rows that
     // reached the list were ones still processing.
-    assert.equal(row.aiPrediction, 'Lung Cancer detected - high risk');
+    // Worded from the stored call, not the stored sentence: a classifier's
+    // threshold decision is not "Lung Cancer detected" (changed 2026-12-01).
+    assert.equal(row.aiPrediction, 'Flagged for priority review');
+    assert.doesNotMatch(JSON.stringify(res.json), /cancer detected/i, 'diagnostic wording reached the queue');
     assert.equal(row.aiConfidence, 91);
   });
 
@@ -289,6 +292,7 @@ describe('completed means a radiologist completed it', { timeout: TIMEOUT }, () 
       {
         findings: 'Spiculated nodule, right upper lobe, 14mm.',
         recommendation: 'Refer to MDT. Tissue diagnosis required.',
+        aiAgreement: 'agree',
       }
     );
     assert.equal(report.status, 200, report.text.slice(0, 200));
@@ -386,6 +390,7 @@ describe('the report is the adjudication', { timeout: TIMEOUT }, () => {
       findings: 'Spiculated nodule, right upper lobe.',
       recommendation: 'MDT referral.',
       outcome: 'malignant',
+      aiAgreement: 'agree',
     });
     assert.equal(res.status, 200, res.text.slice(0, 200));
     assert.equal(res.json.success, true);
@@ -410,6 +415,8 @@ describe('the report is the adjudication', { timeout: TIMEOUT }, () => {
       findings: 'Ground-glass opacity, left lower lobe.',
       recommendation: 'Biopsy.',
       outcome: 'malignant',
+      aiAgreement: 'disagree',
+      disagreementReason: 'Ground-glass component the model cleared.',
     });
     assert.equal(res.status, 200, res.text.slice(0, 200));
     assert.equal(res.json.modelWasCorrect, false, 'the model cleared a scan the radiologist called malignant');
@@ -421,6 +428,7 @@ describe('the report is the adjudication', { timeout: TIMEOUT }, () => {
       findings: 'Equivocal.',
       recommendation: 'Repeat imaging in 3 months.',
       outcome: 'indeterminate',
+      aiAgreement: 'agree',
     });
     assert.equal(res.status, 200, res.text.slice(0, 200));
     assert.equal(res.json.modelWasCorrect, null);
@@ -455,6 +463,7 @@ describe('the report is the adjudication', { timeout: TIMEOUT }, () => {
     const res = await radSession.post(`/api/radiologist/scans/${id}/report`, {
       findings: 'Nodule noted.',
       recommendation: 'Follow up.',
+      aiAgreement: 'agree',
     });
     assert.equal(res.status, 200, res.text.slice(0, 200));
     assert.equal(res.json.outcome, undefined);
@@ -463,5 +472,165 @@ describe('the report is the adjudication', { timeout: TIMEOUT }, () => {
     // Not adjudicated, so it is still owed an answer.
     const queue = await radSession.get('/api/radiologist/awaiting-outcome');
     assert.ok(queue.json.some((r: any) => r.id === id), 'an unadjudicated completed scan must stay in the outcome queue');
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('the clinician says whether they accept the AI result', { timeout: TIMEOUT }, () => {
+  async function scan(opts: { modelRan: boolean }): Promise<number> {
+    const pool = db();
+    try {
+      const { rows } = opts.modelRan
+        ? await pool.query(
+            `INSERT INTO medical_scans
+               (patient_id, scan_type, result, ai_confidence, triage_level,
+                predicted_positive, model_version, status, created_at)
+             VALUES ($1, 'skin', 'Flagged for priority review', '82%', 'high', true,
+                     'resnet50v2-skin-v1', 'pending', now())
+             RETURNING id`,
+            [patient.id]
+          )
+        : await pool.query(
+            `INSERT INTO medical_scans (patient_id, scan_type, result, status, created_at)
+             VALUES ($1, 'lung', 'Processing', 'pending_manual_review', now())
+             RETURNING id`,
+            [patient.id]
+          );
+      return rows[0].id;
+    } finally {
+      await pool.end();
+    }
+  }
+
+  async function stored(id: number) {
+    const pool = db();
+    try {
+      const { rows } = await pool.query(
+        'SELECT status, ai_agreement, ai_disagreement_reason, clinician_triage_level, radiologist_id, reviewed_at FROM medical_scans WHERE id = $1',
+        [id]
+      );
+      return rows[0];
+    } finally {
+      await pool.end();
+    }
+  }
+
+  test('a queue row names the model and says whether one ran', async () => {
+    const withModel = await scan({ modelRan: true });
+    const without = await scan({ modelRan: false });
+    const res = await radSession.get('/api/radiologist/pending-reviews');
+    const a = res.json.find((r: any) => r.id === withModel);
+    const b = res.json.find((r: any) => r.id === without);
+    assert.equal(a.modelVersion, 'resnet50v2-skin-v1');
+    assert.equal(a.modelRan, true);
+    assert.equal(b.modelVersion, null);
+    assert.equal(b.modelRan, false);
+  });
+
+  test('a report on a scan a model called is refused without an agreement, and nothing is written', async () => {
+    const id = await scan({ modelRan: true });
+    const res = await radSession.post(`/api/radiologist/scans/${id}/report`, {
+      findings: 'Pigmented lesion, irregular border.',
+      recommendation: 'Excision biopsy.',
+    });
+    assert.equal(res.status, 400, res.text.slice(0, 200));
+    assert.equal(res.json.field, 'aiAgreement');
+    const row = await stored(id);
+    assert.equal(row.status, 'pending');
+    assert.equal(row.ai_agreement, null);
+  });
+
+  test('a disagreement needs a reason', async () => {
+    const id = await scan({ modelRan: true });
+    const res = await radSession.post(`/api/radiologist/scans/${id}/report`, {
+      findings: 'Seborrhoeic keratosis.',
+      recommendation: 'No action.',
+      aiAgreement: 'disagree',
+      disagreementReason: '   ',
+    });
+    assert.equal(res.status, 400, res.text.slice(0, 200));
+    assert.equal(res.json.field, 'disagreementReason');
+    assert.equal((await stored(id)).status, 'pending');
+  });
+
+  test('a disagreement with a reason and a priority override is recorded with the reviewer and time', async () => {
+    const id = await scan({ modelRan: true });
+    const res = await radSession.post(`/api/radiologist/scans/${id}/report`, {
+      findings: 'Seborrhoeic keratosis.',
+      recommendation: 'No action.',
+      aiAgreement: 'disagree',
+      disagreementReason: 'Classic stuck-on appearance; benign.',
+      clinicianTriageLevel: 'low',
+    });
+    assert.equal(res.status, 200, res.text.slice(0, 200));
+    const row = await stored(id);
+    assert.equal(row.ai_agreement, 'disagree');
+    assert.equal(row.ai_disagreement_reason, 'Classic stuck-on appearance; benign.');
+    assert.equal(row.clinician_triage_level, 'low', 'the override was not stored');
+    assert.equal(row.radiologist_id, radiologist.id);
+    assert.ok(row.reviewed_at, 'no review time');
+
+    const completed = await radSession.get('/api/radiologist/completed-today');
+    const listed = completed.json.find((r: any) => r.id === id);
+    assert.equal(listed.aiAgreement, 'disagree');
+    assert.equal(listed.clinicianTriageLevel, 'low');
+    assert.equal(listed.modelVersion, 'resnet50v2-skin-v1');
+  });
+
+  test("repeating the model's own priority is not recorded as an override", async () => {
+    const id = await scan({ modelRan: true });
+    const res = await radSession.post(`/api/radiologist/scans/${id}/report`, {
+      findings: 'Atypical naevus.',
+      recommendation: 'Excise.',
+      aiAgreement: 'agree',
+      clinicianTriageLevel: 'high',
+    });
+    assert.equal(res.status, 200, res.text.slice(0, 200));
+    assert.equal((await stored(id)).clinician_triage_level, null);
+  });
+
+  test('where no model ran the server records no_ai_result, and refuses a claim to agree', async () => {
+    const refused = await scan({ modelRan: false });
+    const bad = await radSession.post(`/api/radiologist/scans/${refused}/report`, {
+      findings: 'Clear lung fields.',
+      recommendation: 'Routine follow-up.',
+      aiAgreement: 'agree',
+    });
+    assert.equal(bad.status, 400, bad.text.slice(0, 200));
+
+    const id = await scan({ modelRan: false });
+    const ok = await radSession.post(`/api/radiologist/scans/${id}/report`, {
+      findings: 'Clear lung fields.',
+      recommendation: 'Routine follow-up.',
+    });
+    assert.equal(ok.status, 200, ok.text.slice(0, 200));
+    assert.equal((await stored(id)).ai_agreement, 'no_ai_result');
+  });
+
+  test("a legacy 'N/A' confidence does not break the counters", async () => {
+    // Rows written before 2026-12-01 carry the string 'N/A'; averaging the
+    // column cast it to numeric and every stats endpoint returned 500.
+    const pool = db();
+    try {
+      await pool.query(
+        `INSERT INTO medical_scans (patient_id, scan_type, result, ai_confidence, status, created_at)
+         VALUES ($1, 'lung', 'Awaiting manual review', 'N/A', 'pending_manual_review', now())`,
+        [patient.id]
+      );
+    } finally {
+      await pool.end();
+    }
+    const stats = await radSession.get('/api/radiologist/stats');
+    assert.equal(stats.status, 200, stats.text.slice(0, 200));
+  });
+
+  test('an invalid priority is refused', async () => {
+    const id = await scan({ modelRan: true });
+    const res = await radSession.post(`/api/radiologist/scans/${id}/report`, {
+      findings: 'x', recommendation: 'y', aiAgreement: 'agree', clinicianTriageLevel: 'urgent!!',
+    });
+    assert.equal(res.status, 400, res.text.slice(0, 200));
+    assert.equal(res.json.field, 'clinicianTriageLevel');
   });
 });
