@@ -9,6 +9,28 @@ what could not be checked without your Render account is marked.
 
 ---
 
+## Free demo instead (chosen 2026-12-01)
+
+`render.free.yaml` deploys the web app alone on Render's free plan: **no card,
+no AI analysis.** Private services and the ~2 GB the models need are paid-only,
+so every scan is stored in Supabase Storage and queued for a clinician with no
+automated result, and the model cards show all three modalities DISABLED.
+The free instance sleeps after ~15 minutes idle; the next visit takes about a
+minute. **Not for real patients.**
+
+In the Blueprint form set **Blueprint Path** to `render.free.yaml`. Steps 2
+(token) and 3 (DICOM salt) below do not apply. Everything else does, including
+the database migration, which is **required before the first deploy**: the code
+expects `medical_scans.triage_level`, and production still has `risk_level`.
+
+Checked 2026-12-01 by booting exactly this configuration locally in production
+mode with the model files removed: started cleanly, `/api/ready` ready,
+database ok, sessions in Postgres, scan storage on the real Supabase bucket.
+
+To move to the full deployment later, create a new Blueprint from `render.yaml`.
+
+---
+
 ## Before you start
 
 ### 1. `main` must have the current code
