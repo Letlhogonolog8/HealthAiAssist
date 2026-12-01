@@ -99,7 +99,7 @@ Each run writes an experiment manifest under the gitignored
 | `provenance.lung_mask_version` | e.g. `lung-threshold-v4` |
 | `provenance.geometry_source_sha256` | SHA-256 of `geometry.py`, `series.py`, `volume.py`, `lung_mask.py`, so any change to the geometry code shows in the record |
 | `provenance.sampling_version`, `provenance.seeds` | Sampling version; sampling, augmentation and optimisation seeds |
-| `provenance.authorisation` | SHA-256 of the authorisation record, and each decision's id, status, owner, role and date |
+| `provenance.authorisation` | SHA-256 of the authorisation record, and each decision's id, status, owner, role, date, title, decision text, rationale and conditions (LIDC patient ids redacted), with `entrySha256` of the entry exactly as signed |
 | `provenance.performance_bar` | SHA-256 of `docs/bars/p2.json`, its status, whether the gate is approved |
 | `provenance.localisation_methodology` | SHA-256 of the methodology record, the tolerance status and the machine-readable rule |
 | `checkpoint` | Written on completion, with status `TRAINED_UNVALIDATED` |

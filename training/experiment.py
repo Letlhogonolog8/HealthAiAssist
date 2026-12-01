@@ -20,6 +20,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import re
 import subprocess
 from typing import Any, Dict, Optional
 
@@ -58,13 +59,45 @@ def _file_sha256(path: str) -> Optional[str]:
         return None
 
 
+# An LIDC patient id, with any abbreviated ids listed after it
+# ("LIDC-IDRI-0481, -0447, -0951"). Public and already de-identified, but a
+# run manifest carries no patient identifiers of any kind.
+_LIDC_PATIENT_IDS = re.compile(r"LIDC-IDRI-\d{4}(?:\s*,\s*-\d{4})*")
+_DECISION_TEXT = ("title", "decision", "rationale", "conditions")
+
+
+def _redact(value: Any) -> Any:
+    if isinstance(value, str):
+        return _LIDC_PATIENT_IDS.sub("[LIDC patient ids redacted]", value)
+    if isinstance(value, list):
+        return [_redact(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _redact(v) for k, v in value.items()}
+    return value
+
+
+def _decision_provenance(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """One decision as the run was trained under it.
+
+    The text as well as the signature: the record's hash shows that it
+    changed, only the text shows what was approved and on what terms. Patient
+    ids are redacted from the text, so `entrySha256` (of the entry exactly as
+    recorded) is what ties this copy to the signed original.
+    """
+    recorded = {key: entry.get(key) for key in ("id", "status", "owner", "role", "decidedOn")}
+    recorded.update({key: _redact(entry.get(key)) for key in _DECISION_TEXT})
+    recorded["entrySha256"] = sha256_json(entry)
+    return recorded
+
+
 def governance_provenance(config: Dict[str, Any]) -> Dict[str, Any]:
     """What a run was trained under, beyond the data and the configuration.
 
     Recorded so that a checkpoint can always be traced to the mask, the
     geometry code, the seeds and the governance state that produced it. The
-    authorisation record is copied in with each decision's status, owner and
-    date: a run's manifest shows who authorised it, not just that it ran.
+    authorisation record is copied in with each decision's status, owner,
+    role, date, decision text, rationale and conditions: a run's manifest
+    shows who authorised it and what they authorised, not just that it ran.
     Nothing here is a result.
     """
     _paths.ensure_inference_on_path()
@@ -79,8 +112,7 @@ def governance_provenance(config: Dict[str, Any]) -> Dict[str, Any]:
     }
     try:
         record = authorisation.load()
-        decisions = [{key: d.get(key) for key in ("id", "status", "owner", "role", "decidedOn")}
-                     for d in record.get("decisions", [])]
+        decisions = [_decision_provenance(d) for d in record.get("decisions", []) if isinstance(d, dict)]
     except (OSError, ValueError):
         decisions = None
     try:

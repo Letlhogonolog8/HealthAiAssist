@@ -296,3 +296,57 @@ def test_the_manifest_carries_every_methodology_choice_the_decisions_cover(train
     criterion = record["provenance"]["performance_bar"]["criterion"]
     assert set(criterion) == {"sensitivity", "falsePositivesPerScan", "status"}
     assert record["provenance"]["performance_bar"]["gateApproved"] is False, "recorded as it is: unapproved"
+
+
+# ── defects found in the final pre-training audit of 2026-10-02 ───────────
+
+@pytest.mark.parametrize("kind", ["LIDC", "lidc-ct", "nlst", "", None])
+def test_any_dataset_not_marked_synthetic_needs_authorisation(training_config, kind):
+    """The gate keyed on kind == "lidc", so any other real-data label skipped it
+    and the CUDA requirement. Only the synthetic test artifact is exempt."""
+    config = small_config(training_config)
+    train_set, val_set = sets(config)
+    train_set.kind = val_set.kind = kind
+    with pytest.raises(trainer.TrainingRefused, match="not authorised"):
+        trainer.check_run(train_set, val_set, "cuda")
+    with pytest.raises(trainer.TrainingRefused, match="CUDA"):
+        trainer.check_run(train_set, val_set, "cpu")
+
+
+def test_a_set_relabelled_synthetic_without_the_test_artifact_mark_needs_authorisation(training_config):
+    config = small_config(training_config)
+    train_set, val_set = sets(config)
+    train_set.report = {"seriesUsed": 3}   # what a real LIDC set carries
+    with pytest.raises(trainer.TrainingRefused, match="not authorised"):
+        trainer.check_run(train_set, val_set, "cuda")
+
+
+def test_the_manifest_records_what_each_decision_said(training_config, tmp_path):
+    """A hash shows the record changed; only the text shows what was approved."""
+    config = small_config(training_config)
+    from training import experiment
+    from training.fingerprint import sha256_json
+
+    recorded = run(config, tmp_path, epochs=1)["experiment"]["provenance"]["authorisation"]["decisions"]
+    on_disk = authorisation.load()["decisions"]
+    for fields in ("id", "status", "owner", "role", "decidedOn"):
+        assert [d.get(fields) for d in recorded] == [d.get(fields) for d in on_disk], fields
+    for fields in ("title", "decision", "rationale", "conditions"):
+        assert [d[fields] for d in recorded] == [experiment._redact(d.get(fields)) for d in on_disk], fields
+    # The copy is tied to the signed entry exactly as written, ids and all.
+    assert [d["entrySha256"] for d in recorded] == [sha256_json(d) for d in on_disk]
+
+
+def test_decision_text_keeps_its_meaning_but_not_patient_ids():
+    from training import experiment
+
+    entry = {"id": "test-split-exposure", "status": "APPROVED", "owner": "A. Named Person",
+             "title": "Treatment of the inspected series (LIDC-IDRI-0481, -0447, -0951, -0059; 14 nodules)",
+             "decision": "Exclude LIDC-IDRI-0059 and report it.", "rationale": None,
+             "conditions": ["Disclose LIDC-IDRI-0447 in the report"]}
+    copied = experiment._decision_provenance(entry)
+    assert "LIDC-IDRI-" not in json.dumps(copied)
+    assert "-0447" not in json.dumps(copied)
+    assert copied["title"] == "Treatment of the inspected series ([LIDC patient ids redacted]; 14 nodules)"
+    assert copied["decision"] == "Exclude [LIDC patient ids redacted] and report it."
+    assert copied["owner"] == "A. Named Person" and copied["status"] == "APPROVED"
