@@ -7,12 +7,14 @@ import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { useMutation } from '@tanstack/react-query';
 import { useToast } from '@/hooks/use-toast';
+import { submitScan, describeRejection, describeNotAnalysed } from '@/lib/submit-scan';
 import DermatologistSchedulingButton from "./dermatologist-scheduling-button";
 
+import { triageLabel, triageClass } from '@/lib/triage';
 interface ScanResult {
   hasCancer: boolean;
   confidence: number;
-  riskLevel: 'low' | 'medium' | 'high';
+  triageLevel: 'low' | 'medium' | 'high';
   findings: string[];
   recommendations: string[];
   analysis?: {
@@ -47,31 +49,53 @@ export default function RealTimeSkinScanner() {
 
   const scanMutation = useMutation({
     mutationFn: async (imageBlob: Blob) => {
-      const formData = new FormData();
-      formData.append('image', imageBlob, 'skin-scan.jpg');
-      formData.append('scanType', 'skin-cancer');
-      
-      const response = await fetch('/api/scan/upload', {
-        method: 'POST',
-        credentials: 'include',
-        body: formData,
+      const outcome = await submitScan({
+        image: imageBlob,
+        fileName: 'skin-scan.jpg',
+        scanType: 'skin-cancer',
       });
-      
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({ error: 'Scan failed' }));
-        throw new Error(errorData.error || 'Scan failed');
+
+      if (outcome.kind === 'rejected') {
+        const { title, description } = describeRejection(outcome.status, outcome.body);
+        throw new Error(`${title}. ${description}`);
       }
-      
-      return response.json();
+
+      return outcome;
     },
-    onSuccess: (data) => {
-      setScanResult(data.analysis || {
-        hasCancer: false,
-        confidence: 85,
-        riskLevel: 'low',
-        findings: ['Analysis completed successfully'],
-        recommendations: ['Continue regular skin monitoring']
-      });
+    onSuccess: (outcome) => {
+      // The `!data.analysis` guard this replaces was already correct — it was
+      // written after a literal `hasCancer: false, confidence: 85` fallback was
+      // found here, a fabricated negative shown as though a classifier had
+      // cleared the lesion. It is kept, now stated in terms of the outcome
+      // rather than a missing field, and with the offline and no-consent cases
+      // named separately instead of both reading as an error.
+      if (outcome.kind === 'queued') {
+        setIsScanning(false);
+        setScanProgress(0);
+        toast({
+          title: 'Saved on this device',
+          description:
+            'You are offline, so nothing has been analysed yet. This scan will upload automatically when you have a connection.',
+        });
+        return;
+      }
+
+      if (outcome.kind === 'not_analysed' || !outcome.body?.analysis) {
+        setIsScanning(false);
+        setScanProgress(0);
+        toast(
+          outcome.kind === 'not_analysed'
+            ? describeNotAnalysed(outcome.body)
+            : {
+                title: 'Analysis unavailable',
+                description:
+                  'No result was produced for this image. Your scan has been queued for review by a clinician — this is not a negative result.',
+              }
+        );
+        return;
+      }
+
+      setScanResult(outcome.body.analysis);
       setScanProgress(100);
       setIsScanning(false);
       toast({
@@ -386,8 +410,8 @@ export default function RealTimeSkinScanner() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               Analysis Results
-              <Badge className={getRiskColor(scanResult?.riskLevel || 'low')}>
-                {(scanResult?.riskLevel || 'low').toUpperCase()} RISK
+              <Badge className={`${triageClass(scanResult?.triageLevel)} border`}>
+                {triageLabel(scanResult?.triageLevel)}
               </Badge>
             </CardTitle>
           </CardHeader>
@@ -407,7 +431,7 @@ export default function RealTimeSkinScanner() {
                     Urgency Level
                     {getUrgencyIcon(scanResult.analysis.urgency)}
                   </h4>
-                  <p className="text-sm text-gray-600">
+                  <p className="text-sm text-muted-foreground">
                     {scanResult.analysis.urgency === 'urgent' 
                       ? 'Immediate medical attention recommended'
                       : scanResult.analysis.urgency === 'expedited'
@@ -423,29 +447,29 @@ export default function RealTimeSkinScanner() {
               <div className="space-y-3">
                 <h4 className="font-semibold">ABCDE Analysis</h4>
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-sm">
-                  <div className="text-center p-2 bg-gray-50 rounded">
+                  <div className="text-center p-2 bg-slate-50 dark:bg-slate-800 rounded">
                     <div className="font-medium">A</div>
-                    <div className="text-xs text-gray-600">Asymmetry</div>
+                    <div className="text-xs text-muted-foreground">Asymmetry</div>
                     <div className="font-bold">{scanResult.analysis.abcdeScore.asymmetry || 0}/2</div>
                   </div>
-                  <div className="text-center p-2 bg-gray-50 rounded">
+                  <div className="text-center p-2 bg-slate-50 dark:bg-slate-800 rounded">
                     <div className="font-medium">B</div>
-                    <div className="text-xs text-gray-600">Border</div>
+                    <div className="text-xs text-muted-foreground">Border</div>
                     <div className="font-bold">{scanResult.analysis.abcdeScore.border || 0}/2</div>
                   </div>
-                  <div className="text-center p-2 bg-gray-50 rounded">
+                  <div className="text-center p-2 bg-slate-50 dark:bg-slate-800 rounded">
                     <div className="font-medium">C</div>
-                    <div className="text-xs text-gray-600">Color</div>
+                    <div className="text-xs text-muted-foreground">Color</div>
                     <div className="font-bold">{scanResult.analysis.abcdeScore.color || 0}/2</div>
                   </div>
-                  <div className="text-center p-2 bg-gray-50 rounded">
+                  <div className="text-center p-2 bg-slate-50 dark:bg-slate-800 rounded">
                     <div className="font-medium">D</div>
-                    <div className="text-xs text-gray-600">Diameter</div>
+                    <div className="text-xs text-muted-foreground">Diameter</div>
                     <div className="font-bold">{scanResult.analysis.abcdeScore.diameter || 0}/2</div>
                   </div>
-                  <div className="text-center p-2 bg-gray-50 rounded">
+                  <div className="text-center p-2 bg-slate-50 dark:bg-slate-800 rounded">
                     <div className="font-medium">E</div>
-                    <div className="text-xs text-gray-600">Evolving</div>
+                    <div className="text-xs text-muted-foreground">Evolving</div>
                     <div className="font-bold">{scanResult.analysis.abcdeScore.evolving || 0}/2</div>
                   </div>
                 </div>
@@ -496,10 +520,10 @@ export default function RealTimeSkinScanner() {
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="font-semibold text-lg">Next Steps</h4>
-                  <p className="text-sm text-gray-600">
-                    {scanResult.riskLevel === 'high' 
+                  <p className="text-sm text-muted-foreground">
+                    {scanResult.triageLevel === 'high' 
                       ? 'Immediate dermatologist consultation recommended'
-                      : scanResult.riskLevel === 'medium'
+                      : scanResult.triageLevel === 'medium'
                       ? 'Schedule dermatologist appointment for further evaluation'
                       : 'Consider routine dermatologist check-up'
                     }
@@ -521,7 +545,7 @@ export default function RealTimeSkinScanner() {
         <CardHeader>
           <CardTitle>Scanning Guidelines</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-2 text-sm text-gray-600">
+        <CardContent className="space-y-2 text-sm text-muted-foreground">
           <p>• Position the lesion within the circle overlay</p>
           <p>• Ensure good lighting - natural light works best</p>
           <p>• Hold the device steady during capture</p>

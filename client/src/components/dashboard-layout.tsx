@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, lazy, Suspense } from "react";
 import { useQuery } from '@tanstack/react-query';
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,30 +26,37 @@ import {
   Eye
 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
-import MedicalTranslator from "./medical-translator";
-import AmbientSoundTherapy from "./ambient-sound-therapy";
 import AIScanSimulator from "./ai-scan-simulator-fixed";
-import MedicalVisualization3D from "./3d-medical-visualization";
-import GoogleAIScanner from "./google-ai-scanner";
-import PatientPortalFinal from "./patient-portal-final";
+import SecuritySettingsDialog from "./security-settings-dialog";
+import OfflineScanQueue from "./offline-scan-queue";
+import ModelPerformancePanel from "./model-performance-panel";
+const GoogleAIScanner = lazy(() => import("./google-ai-scanner"));
+const PatientPortalFinal = lazy(() => import("./patient-portal-final"));
 import AppointmentScheduler from "./appointment-scheduler";
 import SimpleAppointmentBooking from "./simple-appointment-booking";
 
-import PatientManagement from "./patient-management";
-import AdminDashboard from "./admin-dashboard";
+const PatientManagement = lazy(() => import("./patient-management"));
+/**
+ * Role dashboards are loaded when the tab that needs them is opened.
+ *
+ * This file eagerly imported all of them, so a patient's browser downloaded the
+ * admin dashboard (96 kB of source), the radiologist review queue and the
+ * doctor portal in order to render a patient portal it would never leave.
+ */
+const AdminDashboard = lazy(() => import("./admin-dashboard"));
 
-import RadiologistDashboard from "./radiologist-dashboard";
-import DoctorPortal from "./doctor-portal";
+const RadiologistDashboard = lazy(() => import("./radiologist-dashboard"));
+const DoctorScheduleAppointment = lazy(() => import("./doctor-schedule-appointment"));
+const DoctorPortal = lazy(() => import("./doctor-portal"));
 import DoctorReports from "./doctor-reports";
 import DoctorPatients from "./doctor-patients";
 import { DoctorAppointmentSection } from "./doctor-appointment-section";
-import CancerDetection from "@/pages/cancer-detection";
-import EnhancedChatbot from "./enhanced-chatbot";
-import BloodTestAnalyzer from "./blood-test-analyzer";
+const CancerDetection = lazy(() => import("@/pages/cancer-detection"));
+const EnhancedChatbot = lazy(() => import("./enhanced-chatbot"));
 import CancerRiskQuestionnaire from "./cancer-risk-questionnaire";
-import LungCancerAnalyzer from "./lung-cancer-analyzer";
-import MedicalImageViewer from "./medical-image-viewer";
-import RealTimeSkinScanner from "./real-time-skin-scanner";
+const LungNoduleTool = lazy(() => import("./lung-nodule-tool"));
+const MedicalImageViewer = lazy(() => import("./medical-image-viewer"));
+const RealTimeSkinScanner = lazy(() => import("./real-time-skin-scanner"));
 import ChatNotifications from "./chat-notifications";
 
 interface DashboardLayoutProps {
@@ -57,8 +64,48 @@ interface DashboardLayoutProps {
   onLogout: () => void;
 }
 
+/** Seconds of process uptime, rendered for a human. */
+function formatProcessUptime(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+  return `${Math.floor(seconds / 86400)}d ${Math.floor((seconds % 86400) / 3600)}h`;
+}
+
+/**
+ * "3 days ago" from an instant, or empty when there is nothing to format.
+ *
+ * Tolerant of what the activity endpoints actually return: an ISO string, a
+ * Date, or a value that does not parse at all. An unparseable timestamp renders
+ * as nothing rather than as "Invalid Date".
+ */
+function formatRelative(value: unknown): string {
+  if (!value) return '';
+  const when = new Date(value as string);
+  if (Number.isNaN(when.getTime())) return '';
+
+  const seconds = Math.round((Date.now() - when.getTime()) / 1000);
+  if (seconds < 60) return 'just now';
+
+  const units: Array<[number, string]> = [
+    [60, 'minute'],
+    [3600, 'hour'],
+    [86400, 'day'],
+    [604800, 'week'],
+  ];
+  for (let i = units.length - 1; i >= 0; i--) {
+    const [size, name] = units[i];
+    if (seconds >= size) {
+      const n = Math.floor(seconds / size);
+      return `${n} ${name}${n === 1 ? '' : 's'} ago`;
+    }
+  }
+  return when.toLocaleDateString();
+}
+
 export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps) {
   const [activeTab, setActiveTab] = useState("overview");
+  const [securityOpen, setSecurityOpen] = useState(false);
 
   const roleConfig = {
     admin: {
@@ -71,19 +118,54 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
       icon: Brain,
       title: "Radiologist Interface",
       color: "bg-purple-600",
-      tabs: ["overview", "scans", "appointments", "google-ai"]
+      /**
+       * "appointments" is gone, for the reason "debug" went from the doctor's
+       * list: it rendered a tab and no panel.
+       *
+       * The only two <TabsContent value="appointments"> in this file are gated
+       * on user.role === 'patient' and user.role === 'doctor', so a radiologist
+       * clicking Appointments got an empty page under a heading.
+       *
+       * It is not an oversight that can be fixed by adding a panel, either.
+       * An appointment row has patient_id and doctor_id and no radiologist
+       * column, and there is no /api/radiologist/appointments endpoint --
+       * there is nothing for the tab to show. A radiologist reads scans; the
+       * diary belongs to the referring clinician.
+       */
+      tabs: ["overview", "scans", "lung-nodule", "google-ai"]
     },
     doctor: {
       icon: Stethoscope,
       title: "Doctor Portal",
       color: "bg-blue-600",
-      tabs: ["overview", "patients", "reports", "appointments", "schedule", "google-ai", "debug"]
+      /**
+       * "debug" is gone. It was listed, it rendered a tab with an icon and a
+       * label, and there was no <TabsContent value="debug"> anywhere — so a
+       * clinician clicking it got a blank page. A developer tab on a clinical
+       * portal is the wrong thing to ship even when it does work.
+       */
+      tabs: ["overview", "patients", "reports", "appointments", "schedule", "lung-nodule", "google-ai"]
     },
     patient: {
       icon: User,
       title: "Patient Portal",
       color: "bg-green-600",
-      tabs: ["overview", "scan", "results", "appointments", "therapy", "blood-tests", "questionnaire", "skin-scanner"]
+      /**
+       * "blood-tests" is gone from this list, and BloodTestAnalyzer with it.
+       *
+       * That tab ran a cancer risk calculation entirely in the browser. There
+       * was no endpoint behind it and no model: it added hand-written weights
+       * per marker (`riskScore += cea > 10 ? 30 : 15`), bucketed the total into
+       * low / medium / high / critical, and rendered findings reading
+       * "Strongly indicates ovarian or pancreatic cancer" and "Highly
+       * suspicious for pancreatic cancer".
+       *
+       * Nobody measured those thresholds or those weights. A patient entering
+       * their own tumour-marker values got a cancer-type determination out of
+       * arithmetic that had never been evaluated against anything — on the
+       * patient's own portal, with no clinician between them and it.
+       */
+      tabs: ["overview", "scan", "results", "appointments", "questionnaire", "skin-scanner"]
     }
   };
 
@@ -98,25 +180,12 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
         credentials: 'include'
       });
       if (!response.ok) {
-        // Fallback to mock data if API fails
-        return {
-          totalUsers: 156,
-          activeScans: 12,
-          systemUptime: 99.9,
-          aiAccuracy: 94,
-          pendingReviews: 8,
-          completedToday: 15,
-          aiConfidence: 87,
-          avgReviewTime: 12,
-          activePatients: 45,
-          todaysAppointments: 6,
-          pendingReports: 3,
-          criticalCases: 1,
-          completedScans: 23,
-          pendingResults: 2,
-          nextAppointment: 'Tomorrow 2:00 PM',
-          healthScore: 85
-        };
+        // Fail rather than substitute. This previously returned a block of
+        // invented numbers whenever the API errored — including
+        // `criticalCases: 1` and `pendingReports: 3`. A clinician cannot tell a
+        // fabricated caseload from a real one, and "1 critical case" shown
+        // during an outage is worse than no number at all.
+        throw new Error(`Stats unavailable (${response.status})`);
       }
       return response.json();
     },
@@ -124,18 +193,29 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
     refetchOnWindowFocus: false
   });
 
-  const { data: recentActivities, isLoading: activitiesLoading } = useQuery({
+  const {
+    data: recentActivities,
+    isLoading: activitiesLoading,
+    isError: activitiesError,
+  } = useQuery({
     queryKey: [`/api/${user.role}/activities/recent`],
     queryFn: async () => {
       const response = await fetch(`/api/${user.role}/activities/recent`, {
         credentials: 'include'
       });
       if (!response.ok) {
-        // Return mock activities if API fails
-        return [
-          { message: 'System backup completed successfully', timestamp: '2 hours ago', type: 'system' },
-          { message: 'New scan results available', timestamp: '4 hours ago', type: 'scan' }
-        ];
+        /**
+         * A failed request is an error, not an activity feed.
+         *
+         * Two fabricated entries were returned here whenever this call failed —
+         * "System backup completed successfully, 2 hours ago" and "New scan
+         * results available, 4 hours ago" — rendered in the same list as real
+         * events, on every role's dashboard, indistinguishable from history that
+         * actually happened. The second one is the worse of the two: it tells a
+         * patient a result is waiting for them when the server could not be
+         * reached at all.
+         */
+        throw new Error(`Recent activity could not be loaded (${response.status}).`);
       }
       return response.json();
     },
@@ -149,13 +229,19 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
         { label: "Total Users", key: "totalUsers", icon: Users, color: "text-blue-400" },
         { label: "Active Scans", key: "activeScans", icon: Activity, color: "text-green-400" },
         { label: "System Uptime", key: "systemUptime", icon: TrendingUp, color: "text-purple-400" },
-        { label: "AI Accuracy", key: "aiAccuracy", icon: Brain, color: "text-cyan-400" }
+        // Not accuracy. The server computes this as the mean of scan
+        // aiConfidence, which says how sure the model was, not how often it was
+        // right — a model can be confidently wrong. Measured accuracy lives in
+        // the model performance panel, sourced from /api/models/cards.
+        { label: "Mean AI Confidence", key: "aiAccuracy", icon: Brain, color: "text-cyan-400" }
       ],
       radiologist: [
         { label: "Pending Reviews", key: "pendingReviews", icon: FileText, color: "text-orange-400" },
         { label: "Completed Today", key: "completedToday", icon: Calendar, color: "text-green-400" },
-        { label: "AI Confidence", key: "aiConfidence", icon: Brain, color: "text-purple-400" },
-        { label: "Avg Review Time", key: "avgReviewTime", icon: Clock, color: "text-blue-400" }
+        // Renamed to match the endpoint and to stop reading as accuracy.
+        { label: "Mean AI Confidence", key: "meanAiConfidencePct", icon: Brain, color: "text-purple-400" },
+        // Measured from reviewed_at. Replaces `avgReviewTime`, a server literal.
+        { label: "Median Review Time", key: "medianReviewHours", icon: Clock, color: "text-blue-400" }
       ],
       doctor: [
         { label: "Active Patients", key: "activePatients", icon: Users, color: "text-blue-400" },
@@ -163,11 +249,25 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
         { label: "Pending Reports", key: "pendingReports", icon: FileText, color: "text-orange-400" },
         { label: "Critical Cases", key: "criticalCases", icon: Heart, color: "text-red-400" }
       ],
+      /**
+       * A patient's tiles.
+       *
+       * "Health Score" is gone. The server computed it as the share of the
+       * patient's scans whose `result` text did not contain the substring
+       * "abnormal", bucketed into Good / Fair / Needs Attention, and defaulted to
+       * "Good" for a patient with no scans at all. Results are written as
+       * "Lung Cancer detected - high risk", which contains no such substring — so
+       * a patient whose scan had just been flagged for malignancy was shown a
+       * green "Good" here. The endpoint now returns healthScore: null and this
+       * platform does not attempt to score anyone's health.
+       *
+       * "Health Insights" is gone too: the endpoint never returned a
+       * `healthInsights` field, so the tile always rendered a dash.
+       */
       patient: [
         { label: "Completed Scans", key: "completedScans", icon: Activity, color: "text-green-400" },
         { label: "Pending Results", key: "pendingResults", icon: Clock, color: "text-orange-400" },
-        { label: "Health Insights", key: "healthInsights", icon: Brain, color: "text-blue-400" },
-        { label: "Health Score", key: "healthScore", icon: Heart, color: "text-green-400" }
+        { label: "Flagged For Review", key: "flaggedForReview", icon: Heart, color: "text-orange-400" }
       ]
     };
 
@@ -210,17 +310,20 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           {statsConfig[user.role as keyof typeof statsConfig].map((stat, index) => {
             const StatIcon = stat.icon;
-            let value = statsData ? statsData[stat.key] : 0;
-            
+            // An unknown value renders as "—", never as 0. Zero is a claim
+            // ("no critical cases"); the dash says the number could not be read.
+            const raw = statsData ? statsData[stat.key] : undefined;
+            let value: string | number = raw ?? '—';
+
             // Format values appropriately
-            if (stat.key === 'systemUptime' && typeof value === 'number') {
-              value = `${value}%`;
-            } else if (stat.key === 'avgReviewTime' && typeof value === 'number') {
-              value = `${value}m`;
-            } else if (stat.key === 'aiAccuracy' || stat.key === 'aiConfidence') {
-              value = `${value}%`;
-            } else if (stat.key === 'healthInsights') {
-              value = value || 'Available';
+            if (raw === undefined || raw === null) {
+              value = '—';
+            } else if (stat.key === 'systemUptime' && typeof raw === 'number') {
+              value = `${raw}%`;
+            } else if (stat.key === 'medianReviewHours' && typeof raw === 'number') {
+              value = `${raw}h`;
+            } else if (stat.key === 'aiAccuracy' || stat.key === 'meanAiConfidencePct') {
+              value = `${raw}%`;
             }
             
             return (
@@ -243,7 +346,7 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                     <div>
                       <p className="text-slate-400 text-sm font-medium">{stat.label}</p>
                       <p className={`text-2xl font-bold ${stat.color}`}>{value}</p>
-                      {stat.key === 'criticalCases' && value > 0 && (
+                      {stat.key === 'criticalCases' && typeof raw === 'number' && raw > 0 && (
                         <p className="text-red-400 text-xs mt-1">Requires attention</p>
                       )}
                     </div>
@@ -279,6 +382,15 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                         {Array.isArray(recentActivities) && recentActivities.length > 0 ? (
                           recentActivities.map((item: any, idx: number) => {
                             const message = item.message || item.description || 'Activity';
+                            /*
+                              The server sends an ISO instant, which this
+                              rendered verbatim — "2026-08-24T10:22:13.131Z" sat
+                              beside every activity row. The branch below passed
+                              strings straight through on the assumption they
+                              were already human-readable, which stopped being
+                              true when the endpoint switched from
+                              toLocaleTimeString() on the server to ISO.
+                            */
                             const timeLabel = item.timestamp || item.date || '';
                             const status = (item.status || item.type || '').toString().toLowerCase();
                             const colorClass = status.includes('critical') ? 'bg-red-400' :
@@ -289,10 +401,24 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                               <div key={idx} className="flex items-center space-x-3 p-3 bg-slate-700 rounded-lg hover:bg-slate-600 transition-colors">
                                 <div className={`w-2 h-2 ${colorClass} rounded-full`}></div>
                                 <span className="text-slate-300 flex-1">{message}</span>
-                                <span className="text-slate-500 text-sm">{typeof timeLabel === 'string' ? timeLabel : new Date(timeLabel).toLocaleString()}</span>
+                                <span className="text-slate-500 text-sm whitespace-nowrap">
+                                  {formatRelative(timeLabel)}
+                                </span>
                               </div>
                             );
                           })
+                        ) : activitiesError ? (
+                          /*
+                            Distinguished from an empty feed on purpose. "No recent
+                            activity" is a statement about the account; this is a
+                            statement about the request, and the two used to be
+                            rendered identically once the fabricated fallback was
+                            removed.
+                          */
+                          <div className="text-orange-300 text-sm">
+                            Recent activity could not be loaded. This is a connection
+                            problem, not an empty history.
+                          </div>
                         ) : (
                           <div className="text-slate-400 text-sm">No recent activity</div>
                         )}
@@ -322,7 +448,7 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                       View System Analytics
                     </Button>
                     <Button 
-                      className="w-full justify-start bg-green-600 hover:bg-green-700"
+                      className="w-full justify-start bg-green-700 hover:bg-green-800"
                       onClick={() => setActiveTab('users')}
                     >
                       <Users className="w-4 h-4 mr-2" />
@@ -358,7 +484,7 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                       View Patients
                     </Button>
                     <Button 
-                      className="w-full justify-start bg-green-600 hover:bg-green-700"
+                      className="w-full justify-start bg-green-700 hover:bg-green-800"
                       onClick={() => setActiveTab('google-ai')}
                     >
                       <Brain className="w-4 h-4 mr-2" />
@@ -368,19 +494,30 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                 )}
                 {user.role === 'patient' && (
                   <>
-                    <Button 
+                    <Button
                       className="w-full justify-start bg-blue-600 hover:bg-blue-700"
+                      onClick={() => setActiveTab('scan')}
+                    >
+                      <Brain className="w-4 h-4 mr-2" />
+                      New Scan
+                    </Button>
+                    <Button
+                      className="w-full justify-start bg-purple-600 hover:bg-purple-700"
+                      onClick={() => setActiveTab('appointments')}
+                    >
+                      <Calendar className="w-4 h-4 mr-2" />
+                      Book Appointment
+                    </Button>
+                    <Button
+                      className="w-full justify-start bg-green-700 hover:bg-green-800"
                       onClick={() => setActiveTab('results')}
                     >
                       <FileText className="w-4 h-4 mr-2" />
                       View Results
                     </Button>
-                    <Button 
-                      className="w-full justify-start bg-purple-600 hover:bg-purple-700"
-                      onClick={() => {
-                        console.log('Chat button clicked, navigating to /chat');
-                        window.location.href = '/chat';
-                      }}
+                    <Button
+                      className="w-full justify-start bg-slate-700 hover:bg-slate-600"
+                      onClick={() => { window.location.href = '/chat'; }}
                     >
                       <MessageSquare className="w-4 h-4 mr-2" />
                       Chat with Doctor
@@ -415,14 +552,27 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
             {(user.role === 'doctor' || user.role === 'radiologist') && (
               <ChatNotifications user={user} onChatOpen={() => window.location.href = '/chat'} />
             )}
-            <Button variant="ghost" size="icon" className="text-slate-400 hover:text-white">
+            {/* This had no onClick. It rendered a cog, and pressing it did
+                nothing — the same defect as a tab with no panel behind it. */}
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setSecurityOpen(true)}
+              aria-label="Account security"
+              className="text-slate-400 hover:text-white"
+            >
               <Settings className="w-5 h-5" />
             </Button>
             <Button 
               onClick={onLogout}
               variant="outline" 
               size="sm"
-              className="border-slate-600 text-slate-300 hover:bg-slate-700"
+              /* Was text-slate-300, which the outline variant renders on its
+                 own light background: measured 1.48:1 against a required 4.5:1,
+                 which is invisible rather than merely low. The header around it
+                 is dark, so the class looked right in context and the variant
+                 supplied a ground nobody checked it against. */
+              className="border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700 hover:text-white"
             >
               <LogOut className="w-4 h-4 mr-2" />
               Logout
@@ -445,8 +595,6 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                   'overview': <BarChart3 className="w-4 h-4" />,
                   'cancer-detection': <Brain className="w-4 h-4" />,
                   'google-ai': <Brain className="w-4 h-4" />,
-                  'translator': <FileText className="w-4 h-4" />,
-                  'therapy': <Heart className="w-4 h-4" />,
                   'simulator': <Activity className="w-4 h-4" />,
                   'visualization': <TrendingUp className="w-4 h-4" />,
                   'patients': <Users className="w-4 h-4" />,
@@ -454,10 +602,8 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                   'results': <FileText className="w-4 h-4" />,
                   'appointments': <Calendar className="w-4 h-4" />,
                   'schedule': <Clock className="w-4 h-4" />,
-                  'debug': <Settings className="w-4 h-4" />,
-                  'blood-tests': <Activity className="w-4 h-4" />,
                   'questionnaire': <FileText className="w-4 h-4" />,
-                  'lung-analyzer': <Activity className="w-4 h-4" />,
+                  'lung-nodule': <Activity className="w-4 h-4" />,
                   'image-viewer': <Eye className="w-4 h-4" />,
                   'skin-scanner': <Eye className="w-4 h-4" />,
                   'scans': <Activity className="w-4 h-4" />,
@@ -469,10 +615,9 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                 
                 const tabLabels = {
                   'overview': 'Overview',
+                  'scan': 'New Scan',
                   'cancer-detection': 'Cancer Detection',
                   'google-ai': 'Google AI',
-                  'translator': 'Translator',
-                  'therapy': 'Therapy',
                   'simulator': 'Simulator',
                   'visualization': 'Visualization',
                   'patients': 'Patients',
@@ -480,10 +625,8 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                   'results': 'Results',
                   'appointments': 'Appointments',
                   'schedule': 'Schedule',
-                  'debug': 'Debug',
-                  'blood-tests': 'Blood Tests',
                   'questionnaire': 'Risk Assessment',
-                  'lung-analyzer': 'Lung Analysis',
+                  'lung-nodule': 'Lung Nodule',
                   'image-viewer': 'Image Viewer',
                   'skin-scanner': 'Skin Scanner',
                   'scans': 'Scans',
@@ -511,6 +654,17 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
               })}
             </TabsList>
 
+            {/* A local boundary, so switching to a lazily-loaded tab shows a
+                small placeholder in the content area rather than replacing the
+                whole page with the route-level fallback. */}
+            <Suspense
+              fallback={
+                <div className="flex items-center justify-center py-24">
+                  <div className="w-10 h-10 bg-blue-600 rounded-full animate-pulse" />
+                </div>
+              }
+            >
+
             <>
               <TabsContent value="overview">
                 {user.role === 'admin' ? (
@@ -522,131 +676,53 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                 ) : null}
               </TabsContent>
 
-              {config.tabs.includes("translator") && (
-                <TabsContent value="translator">
-                  <MedicalTranslator />
-                </TabsContent>
-              )}
             </>
 
           {/* Patient-specific tabs */}
           {user.role === 'patient' && (
             <>
+              {/*
+                The patient's overview was four hardcoded cards and three
+                invented events, shadowing renderOverview() — which reads
+                /api/patient/stats and /api/patient/activities/recent and is
+                what every other role gets.
+
+                A brand-new account with an empty record was shown:
+
+                  Health Score        85%
+                  Total Scans         2
+                  Next Appointment    Tomorrow 2PM
+                  Last Scan           2 days ago
+
+                  "Breast Cancer Scan completed - No abnormalities detected"
+                  "Appointment scheduled with Dr. Smith"
+                  "Lung CT Scan completed - Normal findings"
+
+                Every one a literal. This is the patient's own screen, about
+                their own health, and it told them they had been scanned twice,
+                cleared once, and were due to be seen tomorrow — none of which
+                had happened. "Breast Cancer Scan" names a modality with no
+                classifier at all, and Dr. Smith is the same fictional clinician
+                removed from the pending-reports endpoint.
+
+                Health Score in particular was removed from /api/patient/stats
+                for being derived from a substring search; it survived here as a
+                flat 85%.
+              */}
               <TabsContent value="overview">
                 <div className="space-y-6">
-                  {/* Health Summary Cards */}
-                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                    <Card className="bg-slate-800 border-slate-600">
-                      <CardContent className="p-4">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <p className="text-slate-400 text-sm">Health Score</p>
-                            <p className="text-2xl font-bold text-green-400">85%</p>
-                          </div>
-                          <Heart className="w-8 h-8 text-green-400" />
-                        </div>
-                      </CardContent>
-                    </Card>
-                    <Card className="bg-slate-800 border-slate-600">
-                      <CardContent className="p-4">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <p className="text-slate-400 text-sm">Total Scans</p>
-                            <p className="text-2xl font-bold text-blue-400">2</p>
-                          </div>
-                          <Brain className="w-8 h-8 text-blue-400" />
-                        </div>
-                      </CardContent>
-                    </Card>
-                    <Card className="bg-slate-800 border-slate-600">
-                      <CardContent className="p-4">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <p className="text-slate-400 text-sm">Next Appointment</p>
-                            <p className="text-sm font-bold text-purple-400">Tomorrow 2PM</p>
-                          </div>
-                          <Calendar className="w-8 h-8 text-purple-400" />
-                        </div>
-                      </CardContent>
-                    </Card>
-                    <Card className="bg-slate-800 border-slate-600">
-                      <CardContent className="p-4">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <p className="text-slate-400 text-sm">Last Scan</p>
-                            <p className="text-sm font-bold text-orange-400">2 days ago</p>
-                          </div>
-                          <Activity className="w-8 h-8 text-orange-400" />
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </div>
-
-                  {/* Quick Actions */}
-                  <Card className="bg-slate-800 border-slate-600">
-                    <CardHeader>
-                      <CardTitle className="text-white">Quick Actions</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <Button 
-                          onClick={() => setActiveTab('scan')}
-                          className="bg-blue-600 hover:bg-blue-700 h-16 flex flex-col gap-2"
-                        >
-                          <Brain className="w-6 h-6" />
-                          <span>New Scan</span>
-                        </Button>
-                        <Button 
-                          onClick={() => setActiveTab('appointments')}
-                          className="bg-purple-600 hover:bg-purple-700 h-16 flex flex-col gap-2"
-                        >
-                          <Calendar className="w-6 h-6" />
-                          <span>Book Appointment</span>
-                        </Button>
-                        <Button 
-                          onClick={() => setActiveTab('results')}
-                          className="bg-green-600 hover:bg-green-700 h-16 flex flex-col gap-2"
-                        >
-                          <FileText className="w-6 h-6" />
-                          <span>View Results</span>
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-
-                  {/* Recent Activity */}
-                  <Card className="bg-slate-800 border-slate-600">
-                    <CardHeader>
-                      <CardTitle className="text-white flex items-center gap-2">
-                        <Activity className="w-5 h-5" />
-                        Recent Activity
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="space-y-3">
-                        <div className="flex items-center space-x-3 p-3 bg-slate-700 rounded-lg">
-                          <div className="w-2 h-2 bg-green-400 rounded-full"></div>
-                          <span className="text-slate-300 flex-1">Breast Cancer Scan completed - No abnormalities detected</span>
-                          <span className="text-slate-500 text-sm">2d ago</span>
-                        </div>
-                        <div className="flex items-center space-x-3 p-3 bg-slate-700 rounded-lg">
-                          <div className="w-2 h-2 bg-blue-400 rounded-full"></div>
-                          <span className="text-slate-300 flex-1">Appointment scheduled with Dr. Smith</span>
-                          <span className="text-slate-500 text-sm">3d ago</span>
-                        </div>
-                        <div className="flex items-center space-x-3 p-3 bg-slate-700 rounded-lg">
-                          <div className="w-2 h-2 bg-purple-400 rounded-full"></div>
-                          <span className="text-slate-300 flex-1">Lung CT Scan completed - Normal findings</span>
-                          <span className="text-slate-500 text-sm">1w ago</span>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
+                  {renderOverview()}
                 </div>
               </TabsContent>
               
               {config.tabs.includes("scan") && (
                 <TabsContent value="scan">
+                  {/* Shown only when something is queued or the connection is
+                      down. Placed above the uploader so a clinician sees what is
+                      still waiting before capturing more. */}
+                  <div className="mb-4">
+                    <OfflineScanQueue />
+                  </div>
                   <Card className="bg-slate-800 border-slate-600">
                     <CardHeader>
                       <CardTitle className="flex items-center gap-2 text-white">
@@ -675,26 +751,28 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
             </>
           )}
 
-          {config.tabs.includes("therapy") && (
-            <TabsContent value="therapy">
-              <AmbientSoundTherapy />
-            </TabsContent>
-          )}
+            {/*
+              Role-gated, because there is a second <TabsContent value="scans">
+              below for radiologists and Radix renders every panel whose value
+              matches -- not just the first.
 
-            {config.tabs.includes("scans") && (
+              A radiologist opening Scans therefore got the upload-and-analyse
+              tool stacked on top of a complete second copy of the
+              RadiologistDashboard, the same component already filling the
+              Overview tab: two sets of stat cards, two review queues, two
+              Outcomes panels, each with its own queries in flight.
+            */}
+            {config.tabs.includes("scans") && user.role !== 'radiologist' && (
               <TabsContent value="scans">
                 <div className="space-y-6">
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <AIScanSimulator />
-                    <MedicalVisualization3D />
-                  </div>
+                  <AIScanSimulator />
                 </div>
               </TabsContent>
             )}
 
             {config.tabs.includes("cancer-detection") && (
               <TabsContent value="cancer-detection">
-                <CancerDetection />
+                <CancerDetection user={user} />
               </TabsContent>
             )}
 
@@ -728,113 +806,23 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
               </TabsContent>
             )}
 
-            {config.tabs.includes("analytics") && (
-              <TabsContent value="analytics">
-                <Card className="bg-slate-800 border-slate-600">
-                  <CardHeader>
-                    <CardTitle className="text-white flex items-center">
-                      <BarChart3 className="w-5 h-5 mr-2" />
-                      System Analytics & Performance
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                      <Card className="bg-slate-700 border-slate-600">
-                        <CardHeader>
-                          <CardTitle className="text-white text-lg flex items-center">
-                            <Brain className="w-4 h-4 mr-2 text-purple-400" />
-                            AI Detection Accuracy
-                          </CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="space-y-3">
-                            {[
-                              { type: 'Breast', accuracy: 96, color: 'bg-pink-600' },
-                              { type: 'Lung', accuracy: 94, color: 'bg-blue-600' },
-                              { type: 'Skin', accuracy: 92, color: 'bg-orange-600' },
-                              { type: 'Colon', accuracy: 89, color: 'bg-green-600' },
-                              { type: 'Prostate', accuracy: 91, color: 'bg-purple-600' }
-                            ].map(item => (
-                              <div key={item.type} className="flex justify-between items-center">
-                                <span className="text-slate-300">{item.type} Cancer</span>
-                                <Badge className={item.color}>{item.accuracy}%</Badge>
-                              </div>
-                            ))}
-                          </div>
-                        </CardContent>
-                      </Card>
-                      <Card className="bg-slate-700 border-slate-600">
-                        <CardHeader>
-                          <CardTitle className="text-white text-lg flex items-center">
-                            <Activity className="w-4 h-4 mr-2 text-green-400" />
-                            System Performance
-                          </CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="space-y-3">
-                            <div className="flex justify-between items-center">
-                              <span className="text-slate-300">System Uptime</span>
-                              <span className="text-green-400 font-medium">99.8%</span>
-                            </div>
-                            <div className="flex justify-between items-center">
-                              <span className="text-slate-300">Response Time</span>
-                              <span className="text-blue-400 font-medium">1.2s</span>
-                            </div>
-                            <div className="flex justify-between items-center">
-                              <span className="text-slate-300">Database Health</span>
-                              <span className="text-green-400 font-medium">98%</span>
-                            </div>
-                            <div className="flex justify-between items-center">
-                              <span className="text-slate-300">Security Status</span>
-                              <Badge className="bg-green-600">Secure</Badge>
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                      
-                      <Card className="bg-slate-700 border-slate-600">
-                        <CardHeader>
-                          <CardTitle className="text-white text-lg flex items-center">
-                            <TrendingUp className="w-4 h-4 mr-2 text-cyan-400" />
-                            Usage Statistics
-                          </CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="space-y-3">
-                            <div className="flex justify-between items-center">
-                              <span className="text-slate-300">Daily Scans</span>
-                              <span className="text-purple-400 font-medium">{statsData?.dailyScans || 45}</span>
-                            </div>
-                            <div className="flex justify-between items-center">
-                              <span className="text-slate-300">Active Users</span>
-                              <span className="text-blue-400 font-medium">{statsData?.totalUsers || 156}</span>
-                            </div>
-                            <div className="flex justify-between items-center">
-                              <span className="text-slate-300">Critical Alerts</span>
-                              <span className={`font-medium ${(statsData?.criticalAlerts || 0) > 0 ? 'text-red-400' : 'text-green-400'}`}>
-                                {statsData?.criticalAlerts || 0}
-                              </span>
-                            </div>
-                            <div className="flex justify-between items-center">
-                              <span className="text-slate-300">AI Accuracy</span>
-                              <span className="text-cyan-400 font-medium">{statsData?.aiAccuracy || 94}%</span>
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    </div>
-                  </CardContent>
-                </Card>
-              </TabsContent>
-            )}
+            {/*
+              A second analytics panel stood here and is removed.
+
+              There were two <TabsContent value="analytics"> in this file: this
+              hand-rolled one, gated on config.tabs, and the AdminDashboard
+              section below, gated on the admin role. Only administrators have an
+              "analytics" tab at all — so for the one role that can reach it,
+              both matched and Radix rendered both. The tab showed the same three
+              cards twice, once in a dark panel and once in a light one, with two
+              different values labelled "Database Latency".
+
+              AdminDashboard's version is the maintained one: it carries the
+              model registry, the trend charts and the export. This one duplicated
+              a subset of it.
+            */}
 
             {/* Blood Test Analyzer */}
-            {config.tabs.includes("blood-tests") && (
-              <TabsContent value="blood-tests">
-                <BloodTestAnalyzer />
-              </TabsContent>
-            )}
-
             {/* Cancer Risk Questionnaire */}
             {config.tabs.includes("questionnaire") && (
               <TabsContent value="questionnaire">
@@ -845,10 +833,11 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
               </TabsContent>
             )}
 
-            {/* Lung Cancer Analyzer */}
-            {config.tabs.includes("lung-analyzer") && (
-              <TabsContent value="lung-analyzer">
-                <LungCancerAnalyzer />
+            {/* Lung nodule characterisation: a clinician marks a nodule on a
+                CT slice. Clinician roles only; a patient never sees this tab. */}
+            {config.tabs.includes("lung-nodule") && (
+              <TabsContent value="lung-nodule">
+                <LungNoduleTool />
               </TabsContent>
             )}
 
@@ -866,28 +855,37 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
               </TabsContent>
             )}
             
+            {/*
+              This tab rendered AppointmentScheduler, the patient-facing booking
+              wizard, under a header reading "Create and manage patient
+              appointments". A clinician opening it was asked to "Select
+              Professional Type — choose the type of medical professional you'd
+              like to see", and shown a list headed "Your appointments" that
+              queried /api/patient/appointments and so was empty for them however
+              full their diary was.
+
+              DoctorScheduleAppointment books for a patient on the clinician's own
+              panel, through POST /api/doctor/appointments/schedule.
+            */}
             {config.tabs.includes("schedule") && user.role === 'doctor' && (
               <TabsContent value="schedule">
-                <Card className="bg-slate-800 border-slate-600">
-                  <CardHeader>
-                    <CardTitle className="text-white flex items-center gap-2">
-                      <Clock className="w-5 h-5" />
-                      Schedule New Appointment
-                    </CardTitle>
-                    <p className="text-slate-300 text-sm">
-                      Create and manage patient appointments
-                    </p>
-                  </CardHeader>
-                  <CardContent>
-                    <AppointmentScheduler user={user} />
-                  </CardContent>
-                </Card>
+                <DoctorScheduleAppointment user={user} />
               </TabsContent>
             )}
 
+            {/*
+              Scans opens on the review queue rather than repeating Overview.
+              Both tabs mounted RadiologistDashboard with no argument, so they
+              were the same screen twice and Scans landed the radiologist on the
+              Workstation summary they had just left.
+            */}
             {config.tabs.includes("scans") && user.role === 'radiologist' && (
               <TabsContent value="scans">
-                <RadiologistDashboard user={user} setActiveTab={setActiveTab} />
+                <RadiologistDashboard
+                  user={user}
+                  setActiveTab={setActiveTab}
+                  initialSection="pending"
+                />
               </TabsContent>
             )}
 
@@ -920,29 +918,40 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                           </CardContent>
                         </Card>
                         
-                        {/* Quick Stats */}
+                        {/*
+                          These four were 6 / 3 / 2 / 1 — literals, on a
+                          clinician's own appointments tab. A doctor with an
+                          empty diary was shown six appointments today, three of
+                          them already completed.
+
+                          They come from /api/doctor/stats now, which counts
+                          them in the database and scopes them to the clinician
+                          asking. A figure that has not loaded renders as a dash
+                          rather than as zero: "0 appointments today" is a claim,
+                          "—" is not.
+                        */}
                         <Card className="bg-slate-700 border-slate-600">
                           <CardHeader>
-                            <CardTitle className="text-white text-lg">Today's Schedule</CardTitle>
+                            <CardTitle className="text-white text-lg">Your appointments</CardTitle>
                           </CardHeader>
                           <CardContent>
                             <div className="space-y-3">
-                              <div className="flex justify-between">
-                                <span className="text-slate-300">Total Appointments</span>
-                                <span className="text-white font-medium">6</span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-slate-300">Completed</span>
-                                <span className="text-green-400 font-medium">3</span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-slate-300">Upcoming</span>
-                                <span className="text-blue-400 font-medium">2</span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-slate-300">Pending</span>
-                                <span className="text-yellow-400 font-medium">1</span>
-                              </div>
+                              {[
+                                { label: 'Today', key: 'todaysAppointments', tone: 'text-white' },
+                                { label: 'Upcoming', key: 'upcomingAppointments', tone: 'text-blue-400' },
+                                { label: 'Completed', key: 'appointmentsCompleted', tone: 'text-green-400' },
+                                { label: 'Scans awaiting your report', key: 'pendingReports', tone: 'text-yellow-400' },
+                              ].map((row) => {
+                                const value = statsData ? statsData[row.key] : undefined;
+                                return (
+                                  <div key={row.key} className="flex justify-between">
+                                    <span className="text-slate-300">{row.label}</span>
+                                    <span className={`${row.tone} font-medium tabular-nums`}>
+                                      {value ?? '—'}
+                                    </span>
+                                  </div>
+                                );
+                              })}
                             </div>
                           </CardContent>
                         </Card>
@@ -982,9 +991,10 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
               </TabsContent>
             )}
 
+            </Suspense>
         </Tabs>
       </main>
-      
+
       {/* Enhanced Chatbot */}
       <EnhancedChatbot 
         user={user}
@@ -994,10 +1004,16 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
           } else if (action.type === 'view_results') {
             setActiveTab('results');
           } else if (action.type === 'book_scan') {
-            setActiveTab('cancer-detection');
+            // 'cancer-detection' is not in any role's tab list, so this switched
+            // to a tab whose content never renders — the assistant's "book a
+            // scan" action dropped the patient on an empty panel. 'scan' is the
+            // patient's upload tab and is the one this meant.
+            setActiveTab('scan');
           }
         }}
       />
+
+      <SecuritySettingsDialog open={securityOpen} onOpenChange={setSecurityOpen} />
     </div>
   );
 }

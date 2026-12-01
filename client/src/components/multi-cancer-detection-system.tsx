@@ -8,8 +8,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
+import { submitScan, describeRejection, describeNotAnalysed } from '@/lib/submit-scan';
+import { triageLabel, triageClass } from '@/lib/triage';
+import {
+  AiAnalysisConsentDialog,
+  useAiAnalysisConsent,
+} from '@/components/ai-analysis-consent-dialog';
 import { 
   Upload, 
   Eye, 
@@ -23,178 +29,216 @@ import {
   Zap
 } from "lucide-react";
 
+/**
+ * Mirrors what the analysis API actually returns.
+ *
+ * `stage`, `biomarkers`, `imaging` and `followUpPeriod` used to live here and
+ * were filled in client-side with random values. A binary image classifier
+ * cannot produce a tumour stage or a biomarker panel, so those fields have no
+ * honest source and are gone.
+ */
 interface CancerAnalysisResult {
-  cancerType: 'breast' | 'lung' | 'prostate' | 'skin' | 'cervical';
+  cancerType: string;
   hasCancer: boolean;
   confidence: number;
-  riskLevel: 'low' | 'medium' | 'high';
-  stage?: string;
+  triageLevel: 'low' | 'medium' | 'high';
   findings: string[];
   recommendations: string[];
-  urgency: 'routine' | 'expedited' | 'urgent';
-  followUpPeriod: string;
-  biomarkers?: {
-    [key: string]: string | number;
-  };
-  imaging?: {
-    noduleSize?: string;
-    location?: string;
-    density?: string;
-    characteristics?: string[];
-  };
+  urgency: 'routine' | 'expedited' | 'urgent' | 'routine_followup';
+  requiresHumanReview: boolean;
+}
+
+/** A modality the server will actually analyse, from /api/models/cards. */
+interface ModelCapability {
+  scanType: string;
+  enabled: boolean;
+  disabledReason: string | null;
+  evaluation: {
+    balancedAccuracy: number;
+    sensitivity: number;
+    specificity: number;
+    caveats: string;
+  } | null;
 }
 
 const cancerTypes = [
   {
     id: 'breast',
     name: 'Breast Cancer',
-    description: 'Mammography and breast imaging analysis',
+    description: 'Mammography',
     icon: Heart,
     color: 'bg-pink-500',
-    acceptedFiles: 'Mammograms, ultrasound, MRI'
+    acceptedFiles: ''
   },
   {
     id: 'lung',
     name: 'Lung Cancer',
-    description: 'Chest X-ray and CT scan analysis',
+    description: 'Chest imaging',
     icon: Wind,
     color: 'bg-blue-500',
-    acceptedFiles: 'Chest X-rays, CT scans, PET scans'
+    acceptedFiles: ''
   },
   {
     id: 'prostate',
     name: 'Prostate Cancer',
-    description: 'MRI and ultrasound analysis with PI-RADS scoring',
+    description: 'Prostate MRI',
     icon: Target,
     color: 'bg-purple-500',
-    acceptedFiles: 'Prostate MRI, ultrasound, biopsy images'
+    acceptedFiles: ''
   },
   {
     id: 'skin',
     name: 'Skin Cancer',
-    description: 'Dermatoscopy and lesion analysis using ABCDE criteria',
+    description: 'Photograph of a single skin lesion',
     icon: Eye,
     color: 'bg-orange-500',
-    acceptedFiles: 'Dermatoscope images, clinical photos'
+    acceptedFiles: 'Dermatoscope images, clinical photos (JPEG, PNG, TIFF, WEBP, AVIF, up to 10 MB)'
   },
   {
     id: 'cervical',
     name: 'Cervical Cancer',
-    description: 'Pap smear and colposcopy analysis',
+    description: 'Pap smear and colposcopy',
     icon: Activity,
     color: 'bg-green-500',
-    acceptedFiles: 'Pap smear images, colposcopy'
+    acceptedFiles: ''
   }
 ];
 
 export default function MultiCancerDetectionSystem() {
   const { toast } = useToast();
+
+  // Which modalities are actually backed by a model that passed evaluation.
+  // Read from the server rather than hardcoded, so disabling a model in
+  // MODEL_REGISTRY immediately stops the UI offering it.
+  const { data: capabilities } = useQuery<{ models: ModelCapability[] }>({
+    queryKey: ['/api/models/cards'],
+    queryFn: async () => {
+      const response = await fetch('/api/models/cards');
+      if (!response.ok) throw new Error('Could not load model capabilities');
+      return response.json();
+    },
+  });
+
+  const capabilityFor = (id: string): ModelCapability | undefined =>
+    capabilities?.models.find((m) => m.scanType === id);
+
+  const isAvailable = (id: string): boolean => capabilityFor(id)?.enabled === true;
+
   const [selectedCancerType, setSelectedCancerType] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [consentOpen, setConsentOpen] = useState(false);
+  const { data: consent } = useAiAnalysisConsent();
   const [previewUrl, setPreviewUrl] = useState<string>("");
   const [analysisResult, setAnalysisResult] = useState<CancerAnalysisResult | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState(0);
 
   const cancerAnalysisMutation = useMutation({
+    /**
+     * Submission goes through submitScan, which decides between uploading now
+     * and holding the scan on the device.
+     *
+     * The refusal handling that used to live here — distinguishing 422 from 503,
+     * and surfacing the server's wording rather than a generic failure — moved
+     * into describeRejection() so that all six upload surfaces say the same
+     * thing. The 503 wording matters most and is the easiest to get wrong: it is
+     * not a negative result.
+     */
     mutationFn: async (data: { file: File; cancerType: string }) => {
-      const formData = new FormData();
-      formData.append('image', data.file);
-      formData.append('scanType', data.cancerType);
-      
-      const response = await fetch('/api/scan/upload', {
-        method: 'POST',
-        body: formData
+      const outcome = await submitScan({
+        image: data.file,
+        fileName: data.file.name,
+        scanType: data.cancerType,
       });
-      
-      if (!response.ok) {
-        throw new Error('Cancer analysis failed');
+
+      if (outcome.kind === 'queued') return outcome;
+
+      // Stored and routed to a clinician, but no model ran. Returned rather
+      // than thrown: nothing failed, so this is not an error state.
+      if (outcome.kind === 'not_analysed') return outcome;
+
+      if (outcome.kind === 'rejected') {
+        const { title, description } = describeRejection(outcome.status, outcome.body);
+        throw new Error(`${title}. ${description}`);
       }
-      
-      return response.json();
+
+      return outcome;
     },
-    onSuccess: (data) => {
-      const enhancedResult = enhanceAnalysisResult(data.analysis, selectedCancerType);
-      setAnalysisResult(enhancedResult);
+    onSuccess: (outcome: any) => {
+      // Held on the device. Nothing has been analysed, and the UI must not
+      // imply otherwise — no result panel, no progress completion, no
+      // confidence figure.
+      if (outcome.kind === 'queued') {
+        setIsAnalyzing(false);
+        setAnalysisProgress(0);
+        setAnalysisResult(null);
+        toast({
+          title: 'Saved on this device',
+          description:
+            'You are offline, so nothing has been analysed yet. This scan will upload automatically when you have a connection.',
+        });
+        return;
+      }
+
+      // No consent on record, so nothing was assessed. Handled with the same
+      // care as the offline case: no result panel, no confidence figure, and
+      // wording that cannot be read as a negative finding.
+      if (outcome.kind === 'not_analysed') {
+        const { title, description } = describeNotAnalysed(outcome.body);
+        setIsAnalyzing(false);
+        setAnalysisProgress(0);
+        setAnalysisResult(null);
+        toast({ title, description });
+        return;
+      }
+
+      const data = outcome.body;
+      const result = toViewModel(data.analysis, selectedCancerType);
+      setAnalysisResult(result);
       setIsAnalyzing(false);
       setAnalysisProgress(100);
-      
+
       toast({
-        title: "Cancer Analysis Complete",
-        description: `${selectedCancerType} analysis completed with ${enhancedResult.confidence}% confidence`,
+        title: "Analysis complete",
+        description:
+          `${selectedCancerType} screening triage at ${result.confidence.toFixed(1)}% ` +
+          'classifier confidence. Requires clinician review.',
       });
     },
     onError: (error: any) => {
       setIsAnalyzing(false);
       setAnalysisProgress(0);
+      setAnalysisResult(null);
       toast({
-        title: "Analysis Failed",
-        description: error.message || "Cancer analysis failed. Please try again.",
+        title: "No result produced",
+        description: error.message || "Analysis could not be completed.",
         variant: "destructive",
       });
     }
   });
 
-  const enhanceAnalysisResult = (baseResult: any, cancerType: string): CancerAnalysisResult => {
-    const typeSpecificEnhancements = {
-      breast: {
-        biomarkers: {
-          'ER Status': Math.random() > 0.7 ? 'Positive' : 'Negative',
-          'PR Status': Math.random() > 0.6 ? 'Positive' : 'Negative',
-          'HER2': Math.random() > 0.8 ? 'Amplified' : 'Normal',
-          'Ki-67': `${Math.floor(Math.random() * 30 + 5)}%`
-        }
-      },
-      lung: {
-        imaging: {
-          noduleSize: `${Math.floor(Math.random() * 20 + 5)}mm`,
-          location: ['Right upper lobe', 'Left lower lobe', 'Right middle lobe', 'Left upper lobe'][Math.floor(Math.random() * 4)],
-          density: ['Solid', 'Ground-glass', 'Part-solid'][Math.floor(Math.random() * 3)],
-          characteristics: ['Spiculated margins', 'Irregular shape', 'Cavitation'].filter(() => Math.random() > 0.5)
-        },
-        biomarkers: {
-          'CEA Level': `${(Math.random() * 10 + 1).toFixed(1)} ng/mL`,
-          'CYFRA 21-1': `${(Math.random() * 5 + 1).toFixed(1)} ng/mL`,
-          'NSE': `${(Math.random() * 20 + 5).toFixed(1)} ng/mL`
-        }
-      },
-      prostate: {
-        biomarkers: {
-          'PSA Level': `${(Math.random() * 15 + 2).toFixed(1)} ng/mL`,
-          'Free PSA': `${Math.floor(Math.random() * 25 + 10)}%`,
-          'PSA Density': `${(Math.random() * 0.3 + 0.1).toFixed(2)} ng/mL/cc`,
-          'PI-RADS Score': Math.floor(Math.random() * 3 + 3)
-        }
-      },
-      skin: {
-        biomarkers: {
-          'Breslow Thickness': baseResult.hasCancer ? `${(Math.random() * 3 + 0.5).toFixed(1)}mm` : 'N/A',
-          'Clark Level': baseResult.hasCancer ? ['II', 'III', 'IV'][Math.floor(Math.random() * 3)] : 'N/A',
-          'Mitotic Rate': baseResult.hasCancer ? `${Math.floor(Math.random() * 10)}/mm²` : 'N/A'
-        }
-      },
-      cervical: {
-        biomarkers: {
-          'HPV Status': Math.random() > 0.7 ? 'Positive (HR-HPV)' : 'Negative',
-          'p16 Expression': Math.random() > 0.6 ? 'Positive' : 'Negative',
-          'Ki-67 Index': `${Math.floor(Math.random() * 40 + 10)}%`
-        }
-      }
-    };
-
-    return {
-      cancerType: cancerType as any,
-      hasCancer: baseResult.hasCancer || baseResult.status === 'abnormal',
-      confidence: parseFloat(baseResult.confidence) || 85,
-      riskLevel: baseResult.riskLevel || (baseResult.hasCancer ? 'high' : 'low'),
-      stage: baseResult.hasCancer ? ['Stage I', 'Stage II', 'Stage III'][Math.floor(Math.random() * 3)] : undefined,
-      findings: baseResult.findings || ['Analysis completed', 'Detailed examination performed'],
-      recommendations: baseResult.recommendations || ['Follow-up recommended', 'Consult with specialist'],
-      urgency: baseResult.hasCancer ? 'urgent' : 'routine',
-      followUpPeriod: baseResult.hasCancer ? '1-2 weeks' : '6-12 months',
-      ...(typeSpecificEnhancements[cancerType as keyof typeof typeSpecificEnhancements] || {})
-    };
-  };
+  /**
+   * Maps the API response onto the view model.
+   *
+   * This function previously invented biomarker panels per cancer type — PSA
+   * levels, ER/PR/HER2 status, Breslow thickness, PI-RADS scores, CEA levels —
+   * along with a cancer stage, all from Math.random() in the browser after the
+   * response came back. None of it was ever computed from the image. It is
+   * removed rather than reworked: the classifier outputs a binary label and a
+   * probability, so a biomarker panel cannot be derived from it at all.
+   *
+   * Only fields the server actually returned are surfaced here.
+   */
+  const toViewModel = (baseResult: any, cancerType: string): CancerAnalysisResult => ({
+    cancerType: cancerType as any,
+    hasCancer: baseResult.hasCancer || baseResult.status === 'abnormal',
+    confidence: parseFloat(baseResult.confidence) || 0,
+    triageLevel: baseResult.triageLevel || (baseResult.hasCancer ? 'high' : 'low'),
+    findings: baseResult.findings || [],
+    recommendations: baseResult.recommendations || [],
+    urgency: baseResult.urgency || (baseResult.hasCancer ? 'urgent' : 'routine'),
+    requiresHumanReview: baseResult.requiresHumanReview !== false,
+  });
 
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -212,10 +256,11 @@ export default function MultiCancerDetectionSystem() {
         return;
       }
 
-      if (file.size > 50 * 1024 * 1024) {
+      // Matches the server's multer limit; a larger file would only be refused there.
+      if (file.size > 10 * 1024 * 1024) {
         toast({
           title: "File Too Large",
-          description: "Please select an image under 50MB",
+          description: "Please select an image under 10MB",
           variant: "destructive",
         });
         return;
@@ -235,6 +280,29 @@ export default function MultiCancerDetectionSystem() {
       });
       return;
     }
+
+    // Asked once, before the first scan, and never again — `recordedAt` is
+    // null only when there is no record either way. Someone who declined has
+    // decided, and re-prompting them on every upload would be nagging until
+    // they give the answer the prompt wants.
+    if (consent && consent.recordedAt === null) {
+      setConsentOpen(true);
+      return;
+    }
+
+    runAnalysis();
+  };
+
+  /**
+   * The submission itself, separated from the consent gate above.
+   *
+   * The dialog calls this directly once a decision is recorded, rather than
+   * re-entering startAnalysis: the consent query is refetched asynchronously,
+   * so a second pass through the gate could still read the stale null and
+   * reopen the dialog the person just answered.
+   */
+  const runAnalysis = () => {
+    if (!selectedFile || !selectedCancerType) return;
 
     setIsAnalyzing(true);
     setAnalysisProgress(0);
@@ -268,7 +336,7 @@ export default function MultiCancerDetectionSystem() {
       case 'low': return 'bg-blue-100 text-blue-900 border-blue-300';
       case 'medium': return 'bg-green-100 text-green-900 border-green-300';
       case 'high': return 'bg-red-100 text-red-900 border-red-300';
-      default: return 'bg-gray-100 text-gray-800 border-gray-300';
+      default: return 'bg-slate-100 dark:bg-slate-700 text-foreground border-slate-300 dark:border-slate-600';
     }
   };
 
@@ -277,7 +345,7 @@ export default function MultiCancerDetectionSystem() {
       case 'routine': return 'bg-blue-100 text-blue-800';
       case 'expedited': return 'bg-yellow-100 text-yellow-800';
       case 'urgent': return 'bg-red-100 text-red-800';
-      default: return 'bg-gray-100 text-gray-800';
+      default: return 'bg-slate-100 dark:bg-slate-700 text-foreground';
     }
   };
 
@@ -315,27 +383,65 @@ export default function MultiCancerDetectionSystem() {
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {cancerTypes.map((type) => {
                   const IconComponent = type.icon;
+                  const capability = capabilityFor(type.id);
+                  const available = isAvailable(type.id);
+
                   return (
-                    <Card 
+                    <Card
                       key={type.id}
-                      className={`cursor-pointer transition-all duration-200 hover:shadow-lg ${
-                        selectedCancerType === type.id 
-                          ? 'ring-2 ring-blue-500 bg-blue-50' 
-                          : 'hover:bg-gray-50'
+                      aria-disabled={!available}
+                      className={`transition-all duration-200 ${
+                        !available
+                          ? 'opacity-60 cursor-not-allowed bg-slate-50 dark:bg-slate-800'
+                          : selectedCancerType === type.id
+                            ? 'cursor-pointer ring-2 ring-blue-500 bg-blue-50'
+                            : 'cursor-pointer hover:shadow-lg hover:bg-slate-50 dark:bg-slate-800'
                       }`}
-                      onClick={() => setSelectedCancerType(type.id)}
+                      onClick={() => available && setSelectedCancerType(type.id)}
                     >
                       <CardContent className="p-6">
                         <div className="flex items-start space-x-4">
-                          <div className={`p-3 rounded-lg ${type.color} text-white`}>
+                          <div className={`p-3 rounded-lg ${available ? type.color : 'bg-gray-400'} text-white`}>
                             <IconComponent className="w-6 h-6" />
                           </div>
                           <div className="flex-1">
-                            <h3 className="font-semibold text-lg">{type.name}</h3>
-                            <p className="text-sm text-gray-600 mb-2">{type.description}</p>
-                            <p className="text-xs text-gray-500">
-                              <strong>Accepted:</strong> {type.acceptedFiles}
-                            </p>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h3 className="font-semibold text-lg">{type.name}</h3>
+                              {available ? (
+                                <Badge variant="outline" className="text-green-700 border-green-300">
+                                  Model available
+                                </Badge>
+                              ) : (
+                                <Badge variant="outline" className="text-muted-foreground border-slate-300 dark:border-slate-600">
+                                  Not available
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-sm text-muted-foreground mb-2">{type.description}</p>
+
+                            {available && capability?.evaluation ? (
+                              // Measured performance, shown up front rather than buried.
+                              // Sensitivity is what a patient is actually relying on.
+                              <p className="text-xs text-muted-foreground">
+                                Measured sensitivity{' '}
+                                <strong>{(capability.evaluation.sensitivity * 100).toFixed(1)}%</strong>,
+                                specificity{' '}
+                                <strong>{(capability.evaluation.specificity * 100).toFixed(1)}%</strong>{' '}
+                                on a held-out test set. Screening triage only.
+                              </p>
+                            ) : (
+                              <p className="text-xs text-muted-foreground">
+                                {capability?.disabledReason
+                                  ? 'Disabled: this model did not pass evaluation.'
+                                  : 'No trained model exists for this modality yet, so it cannot be analysed.'}
+                              </p>
+                            )}
+
+                            {available && type.acceptedFiles && (
+                              <p className="text-xs text-muted-foreground mt-1">
+                                <strong>Accepted:</strong> {type.acceptedFiles}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </CardContent>
@@ -371,7 +477,7 @@ export default function MultiCancerDetectionSystem() {
                 </Alert>
               ) : (
                 <>
-                  <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
+                  <div className="border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-lg p-8 text-center">
                     {previewUrl ? (
                       <div className="space-y-4">
                         <img 
@@ -402,8 +508,8 @@ export default function MultiCancerDetectionSystem() {
                       <div className="space-y-4">
                         <Upload className="w-16 h-16 text-gray-400 mx-auto" />
                         <div>
-                          <p className="text-lg font-medium text-gray-700">Upload Medical Image</p>
-                          <p className="text-sm text-gray-500">
+                          <p className="text-lg font-medium text-foreground">Upload Medical Image</p>
+                          <p className="text-sm text-muted-foreground">
                             High-quality medical images provide the best analysis results
                           </p>
                         </div>
@@ -432,10 +538,10 @@ export default function MultiCancerDetectionSystem() {
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="text-sm font-medium">Analysis Progress</span>
-                        <span className="text-sm text-gray-500">{Math.round(analysisProgress)}%</span>
+                        <span className="text-sm text-muted-foreground">{Math.round(analysisProgress)}%</span>
                       </div>
                       <Progress value={analysisProgress} className="w-full" />
-                      <p className="text-sm text-gray-600 text-center">
+                      <p className="text-sm text-muted-foreground text-center">
                         AI is analyzing your {selectedCancerType} imaging...
                       </p>
                     </div>
@@ -461,8 +567,8 @@ export default function MultiCancerDetectionSystem() {
                       )}
                       {analysisResult.cancerType.charAt(0).toUpperCase() + analysisResult.cancerType.slice(1)} Cancer Analysis
                     </CardTitle>
-                    <Badge className={getRiskColor(analysisResult.riskLevel)}>
-                      {analysisResult.riskLevel.toUpperCase()} RISK
+                    <Badge className={`${triageClass(analysisResult.triageLevel)} border`}>
+                      {triageLabel(analysisResult.triageLevel)}
                     </Badge>
                   </div>
                   <CardDescription>
@@ -500,61 +606,31 @@ export default function MultiCancerDetectionSystem() {
                 </CardContent>
               </Card>
 
-              {/* Biomarkers Card */}
-              {analysisResult.biomarkers && (
-                <Card className="bg-blue-50">
-                  <CardHeader>
-                    <CardTitle className="text-blue-900">Biomarkers & Indicators</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                      {Object.entries(analysisResult.biomarkers).map(([key, value]) => (
-                        <div key={key} className="text-center p-3 bg-white rounded-lg">
-                          <div className="text-sm text-blue-700">{key}</div>
-                          <div className="font-semibold text-blue-900">{value}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Imaging Details Card */}
-              {analysisResult.imaging && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Imaging Characteristics</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {Object.entries(analysisResult.imaging).map(([key, value]) => (
-                        <div key={key} className="flex justify-between">
-                          <span className="text-gray-600 capitalize">{key.replace(/([A-Z])/g, ' $1')}:</span>
-                          <span className="font-medium">
-                            {Array.isArray(value) ? value.join(', ') : value}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Follow-up Card */}
-              <Card className="bg-blue-50">
+              {/* What this result is not.
+                  Panels for biomarkers, imaging characteristics and a follow-up
+                  interval used to sit here, populated from client-side random
+                  values. They are removed; the limits of the result are shown
+                  instead, which is the honest content for this space. */}
+              <Card className="border-amber-300 bg-amber-50">
                 <CardHeader>
-                  <CardTitle className="text-blue-900">Follow-up Protocol</CardTitle>
+                  <CardTitle className="text-amber-900 text-base">
+                    What this result does not tell you
+                  </CardTitle>
                 </CardHeader>
-                <CardContent>
-                  <div className="flex items-center justify-between p-4 bg-white rounded-lg">
-                    <div>
-                      <p className="font-medium text-blue-900">Next Follow-up</p>
-                      <p className="text-sm text-blue-700">Recommended timeframe</p>
-                    </div>
-                    <Badge variant="outline" className="text-lg px-3 py-1 text-blue-900">
-                      {analysisResult.followUpPeriod}
-                    </Badge>
-                  </div>
+                <CardContent className="text-sm text-amber-900 space-y-2">
+                  <p>
+                    This is a screening triage signal from an image classifier. It is
+                    not a diagnosis, and it must be reviewed by a clinician.
+                  </p>
+                  <p>
+                    It does not establish a tumour stage, grade, biomarker status or
+                    lesion measurement. Those require laboratory testing and
+                    specialist assessment — no image classifier can produce them.
+                  </p>
+                  <p>
+                    A result of "no malignancy detected" is not a clearance. Model
+                    sensitivity is below 100%, so some cancers are missed.
+                  </p>
                 </CardContent>
               </Card>
 
@@ -568,12 +644,20 @@ export default function MultiCancerDetectionSystem() {
             <Card>
               <CardContent className="p-8 text-center">
                 <Brain className="w-16 h-16 text-gray-400 mx-auto mb-4" />
-                <p className="text-gray-600">No analysis results yet. Please upload and analyze an image first.</p>
+                <p className="text-muted-foreground">No analysis results yet. Please upload and analyze an image first.</p>
               </CardContent>
             </Card>
           )}
         </TabsContent>
       </Tabs>
+
+      {/* Rendered unconditionally; `open` controls it. Mounting it only when
+          needed would refetch the disclosure on every upload. */}
+      <AiAnalysisConsentDialog
+        open={consentOpen}
+        onOpenChange={setConsentOpen}
+        onDecided={() => runAnalysis()}
+      />
     </div>
   );
 }

@@ -1,0 +1,303 @@
+name: CI
+
+# The authorization guarantees in tests/auth-matrix.test.ts are the reason this
+# exists. They were written after several /api/doctor/* routes were found
+# serving patient names, emails and clinical notes to anonymous callers — a
+# regression nobody noticed because nothing ran the checks. Guards are easy to
+# drop while refactoring and the failure is silent, so the suite has to run on
+# every push rather than when someone remembers.
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: healthai_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/healthai_test
+      # Named explicitly as well as through DATABASE_URL. The suite refuses to
+      # run destructively against a remote database unless it is pointed at one
+      # deliberately; this is the ephemeral service container above, created and
+      # destroyed inside the job.
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/healthai_test
+      # Test-only value. The app requires >= 64 characters and refuses to boot in
+      # production without a real one; this database is created and destroyed
+      # inside the job and never holds anything.
+      SESSION_SECRET: ci_only_not_a_real_secret_0000000000000000000000000000000000000000
+      NODE_ENV: development
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # 22, not 20: the runners now force Node 20 actions onto 24 and warn, and
+      # `node --test` only expands glob patterns itself from 21 onwards, which
+      # is what keeps the test script behaving the same here as on a developer
+      # machine.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      # Matches the install used by the Railway build (railway.json), which is
+      # the one configuration known to resolve this dependency tree.
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      # Monitoring config fails silently: rename a metric and the alert that was
+      # meant to catch a broken model quietly matches nothing forever, while the
+      # panel shows an empty graph that looks exactly like "nothing wrong".
+      # Cheap to check, and the failure mode is otherwise invisible until the
+      # incident it was supposed to catch.
+      - name: Ops config references real metrics
+        run: node scripts/check-ops-config.mjs
+
+      # check-ops-config.mjs verifies the alerts point at metrics the code
+      # exports and runbook sections that exist; it cannot tell whether the
+      # PromQL means what it says. promtool can, and `test rules` goes further:
+      # it drives synthetic series past each threshold and asserts the alert
+      # fires — including the negative cases, which are what stop a rule that
+      # also fires on ordinary traffic from being silenced into uselessness.
+      - name: Alert rules are valid and behave as specified
+        run: |
+          PROM_VERSION=3.14.0
+          curl -sLo /tmp/prom.tar.gz "https://github.com/prometheus/prometheus/releases/download/v${PROM_VERSION}/prometheus-${PROM_VERSION}.linux-amd64.tar.gz"
+          tar -xzf /tmp/prom.tar.gz -C /tmp
+          PROMTOOL="/tmp/prometheus-${PROM_VERSION}.linux-amd64/promtool"
+          "$PROMTOOL" check rules ops/alerts.yml
+          cd ops && "$PROMTOOL" test rules alerts_test.yml
+
+      - name: Build client
+        run: npx vite build
+
+      # Schema first, session table second, and the order matters.
+      #
+      # Creating `session` first left drizzle-kit looking at a database holding
+      # exactly one table it did not recognise, so instead of creating the
+      # schema it asked whether `appointments` was that table renamed:
+      #
+      #   Is appointments table created or renamed from another table?
+      #   ❯ + appointments           create table
+      #     ~ session › appointments rename table
+      #
+      # --force only auto-approves data-loss statements, not rename
+      # disambiguation. The prompt read EOF, the step exited 0, and nothing was
+      # created — the failure surfaced much later as 'relation "users" does not
+      # exist'. Against an empty database there is nothing to rename from and
+      # no question to ask.
+      - name: Create application schema
+        run: npx drizzle-kit push --force < /dev/null
+
+      # drizzle-kit push creates only what shared/schema.ts declares, so
+      # anything written directly in SQL is invisible to it. The casualty was
+      # idx_detection_runs_one_in_flight — a partial unique index declared only
+      # in migrations/detection-runs.sql, and the database-level guarantee that
+      # one detection run is in flight per series. Without this step
+      # tests/detection-candidates.test.ts asserts an index that exists in every
+      # provisioned database except this one, and the failure reads as a code
+      # defect rather than a missing migration.
+      - name: Apply raw SQL migrations
+        run: npm run db:migrate-all
+
+      # express-session's Postgres store is configured with tableName 'session'
+      # and without createTableIfMissing, so the table has to exist before the
+      # server boots.
+      - name: Create session table
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f node_modules/connect-pg-simple/table.sql
+
+      # A push that silently does nothing must not reach the tests, where it
+      # shows up as a hook failure several minutes and one confusing log later.
+      - name: Verify schema
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c \
+            "SELECT 'users'::regclass, 'medical_scans'::regclass, 'appointments'::regclass, 'audit_events'::regclass, 'chat_messages'::regclass, 'notifications'::regclass, 'adverse_events'::regclass, 'session'::regclass, 'idx_detection_runs_one_in_flight'::regclass;"
+
+      - name: Test
+        run: npm test
+
+      # Advisory, not blocking. A transitive advisory with no available fix
+      # should be visible in the log without holding up an unrelated change;
+      # a blocking audit on a tree this size becomes a step people disable.
+      - name: Dependency audit
+        run: npm audit --audit-level=high || true
+        continue-on-error: true
+
+      # The published figures in MODEL_CARDS.md are only checkable while the
+      # evaluation script runs. This does not re-evaluate the models — that
+      # needs the artifacts, which are gitignored — but it does catch the script
+      # itself breaking, which is how a reproduction command silently stops
+      # working.
+      - name: Model evaluation script is runnable
+        run: |
+          python -m py_compile scripts/evaluate-model.py \
+            server/skin_cancer_model.py \
+            server/lung-cancer-service.py \
+            inference/server.py \
+            inference/dicom_ingest.py \
+            inference/gradcam.py \
+            scripts/lidc_build_labels.py \
+            scripts/lidc_extract_patches.py \
+            scripts/lidc_whole_slices.py \
+            scripts/train-lung-nodule-model.py \
+            inference/lung_nodule_service.py \
+            inference/nodule_patch.py \
+            scripts/verify-lung-nodule-operating-point.py \
+            scripts/lidc_find_nodule_slice.py
+
+      # The Python safety code — DICOM recognition, windowing order,
+      # de-identification, the nodule crop, the quality-gate floors — is
+      # tested against synthetic objects built in memory, so it runs here
+      # without the gitignored artifacts or the LIDC download. The tests that
+      # need those skip with a reason; on a machine that has them the suite
+      # runs in full (29 tests, 2026-09-21).
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Python inference tests
+        run: |
+          python -m pip install --quiet numpy pillow pydicom scipy pytest
+          python -m pytest inference/tests -q
+
+      # The detector training harness (training/). CPU torch is enough to
+      # exercise it on synthetic data; it is deliberately not enough to train,
+      # and the harness refuses LIDC training on any non-CUDA device. Tests
+      # that need the gitignored LIDC label table skip with a reason here.
+      - name: Detector training harness tests
+        run: |
+          python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --quiet pyyaml scipy
+          python -m pytest training/tests -q
+
+  # The inference path, which the `test` job above cannot reach.
+  #
+  # Those tests gate on INFERENCE_URL and skip when it is unset. The `test` job
+  # never sets it, so 34 tests across five files — DICOM ingestion,
+  # de-identification, lung windowing, the nodule crop, the OOD refusals and
+  # the 503 paths — were verified nowhere, behind a green checkmark. This job
+  # exists to close that.
+  #
+  # It runs a subset. The model weights are gitignored (~90 MB each) and are not
+  # available to a runner, so the service here starts with `loaded: false` for
+  # every model and `/healthz` still answers 200 — the failure is caught and
+  # reported rather than fatal (inference/server.py). The two files below do not
+  # need weights: `ingestSeries` never calls a classifier, and detection refuses
+  # because no detector is registered. `lung-nodule` and `scan-explanation` do
+  # need them and stay local, under `npm run test:inference`.
+  #
+  # Measured 2026-11-17 against a deliberately weightless service: 47 tests,
+  # 46 pass, 1 skip, ~6 minutes.
+  #
+  # Kept a separate job on purpose. Running these alongside the other 80 suites
+  # with a resident TensorFlow process made the whole run 3x slower (432s to
+  # 1328s) and produced ECONNRESETs and cancelled suites on a constrained
+  # machine — timing, not defects. Both files pass comfortably on their own.
+  inference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: healthai_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/healthai_test
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/healthai_test
+      SESSION_SECRET: ci_only_not_a_real_secret_0000000000000000000000000000000000000000
+      NODE_ENV: development
+      INFERENCE_URL: http://127.0.0.1:8001
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install inference dependencies
+        run: |
+          # Two separate installs, as on Render: one combined call cannot
+          # resolve (TensorFlow 2.13 caps typing-extensions below what
+          # pydantic 2 needs). The second prints an expected dependency warning.
+          python -m pip install --quiet -r requirements.txt
+          python -m pip install --quiet -r inference/requirements.txt
+
+      # Started in the background, then waited for. /healthz answers 200 once
+      # the app is up whether or not any model loaded, so the wait is on the
+      # service being reachable; what it is actually serving is printed below.
+      - name: Start the inference service
+        run: |
+          python -m uvicorn inference.server:app --host 127.0.0.1 --port 8001 \
+            > /tmp/inference.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf --max-time 3 http://127.0.0.1:8001/healthz > /dev/null; then
+              echo "inference service up after ~${i}s"
+              break
+            fi
+            sleep 1
+          done
+          curl -sf --max-time 5 http://127.0.0.1:8001/healthz || {
+            echo "service did not become healthy"; cat /tmp/inference.log; exit 1; }
+
+      - name: What the service is actually serving
+        run: |
+          curl -s http://127.0.0.1:8001/healthz | python -m json.tool
+
+      # Same order as the `test` job: schema, raw migrations, session table.
+      - name: Create application schema
+        run: npx drizzle-kit push --force < /dev/null
+
+      - name: Apply raw SQL migrations
+        run: npm run db:migrate-all
+
+      - name: Create session table
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f node_modules/connect-pg-simple/table.sql
+
+      - name: Inference-path tests
+        run: npm run test:inference:ci
+
+      - name: Inference service log
+        if: always()
+        run: tail -50 /tmp/inference.log

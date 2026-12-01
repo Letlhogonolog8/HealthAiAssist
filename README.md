@@ -1,6 +1,20 @@
-# HealthAI Assistant - Advanced Cancer Detection Platform
+# HealthAI Assistant
 
-A comprehensive AI-powered healthcare platform for multi-modal cancer detection across breast, lung, skin, colon, and prostate cancers.
+A cancer **screening triage** platform. A skin-lesion classifier produces a
+calibrated probability and routes every result to a clinician; a lung nodule
+characteriser, served under validation terms, does the same for one nodule a
+clinician has marked on a DICOM CT slice. Nothing here produces a diagnosis.
+A web-trained lung classifier served from 2 to 20 September 2026 and was
+**withdrawn** when the platform's own out-of-distribution check found it
+answering real CT it had never been measured on — see
+[MODEL_CARDS.md](MODEL_CARDS.md). `GET /api/capabilities` states what serves,
+what is under validation, and what is only planned.
+
+This line used to read "multi-modal cancer detection across breast, lung, skin,
+colon, and prostate cancers". Breast, colon and prostate have no trained
+classifier: requests for them return HTTP 503 and queue the scan for manual
+review. Measured performance, and the limits of what was measured, are in
+[MODEL_CARDS.md](MODEL_CARDS.md).
 
 ## 🚀 Quick Start
 
@@ -74,30 +88,67 @@ A comprehensive AI-powered healthcare platform for multi-modal cancer detection 
 
 ## 🏥 Default User Accounts
 
-| Role | Username | Password | Description |
-|------|----------|----------|-------------|
-| Admin | admin | admin123 | System administration |
-| Doctor | doctor | doctor123 | Medical professional |
-| Radiologist | radiologist | radiologist123 | Imaging specialist |
-| Patient | patient | patient123 | Patient portal |
+`npx tsx scripts/init-database.ts` creates one account per role — `admin`,
+`doctor`, `radiologist`, `patient` — each with a **randomly generated password
+printed once** at the end of the run. Save them then; they are not stored
+anywhere in plaintext.
+
+To pin a password for repeatable local work, set it before seeding:
+
+```bash
+SEED_ADMIN_PASSWORD=your-dev-password npx tsx scripts/init-database.ts
+```
+
+Seeding refuses to run when `NODE_ENV=production` unless `ALLOW_PROD_SEED=true`.
+
+> Earlier versions shipped fixed credentials (`admin`/`admin123` and similar) and
+> documented them here. Those are the first passwords anyone tries. If you seeded
+> a database with a previous version, change those passwords now.
 
 ## 🔧 Features
 
 ### Core Functionality
-- **Multi-Cancer Detection**: Breast, lung, skin, colon, prostate
-- **Real-time AI Analysis**: TensorFlow-powered image analysis
-- **Role-based Dashboards**: Admin, Doctor, Radiologist, Patient
-- **Appointment Management**: Scheduling and tracking
-- **Medical Translation**: Multi-language support
-- **Ambient Therapy**: Stress reduction features
+- **Two serving modalities**: skin (CURRENT) and a clinician-marked lung
+  nodule characteriser (VALIDATION — 97 held-out nodules, 29 malignant). Both
+  evaluated on held-out splits with calibration and out-of-distribution
+  screening measured in both directions, recorded in
+  [MODEL_CARDS.md](MODEL_CARDS.md). The web-trained lung model is withdrawn;
+  breast, colon and prostate have no model.
+- **Refusal by design**: inputs unlike the training distribution are rejected
+  rather than classified, and a modality with no validated model returns 503
+  with no diagnostic content — never a fabricated negative
+- **Mandatory clinician review**: no path through the system bypasses it
+- **Outcome recording**: confirmed diagnoses are stored against scans, so
+  production performance is measurable at `GET /api/models/performance`
+- **Role-based dashboards**: admin, doctor, radiologist, patient
+- **Appointment management**: scheduling, conflict checking, notifications
+- **Genomics**: PGS Catalog polygenic scores with ancestry-aware reporting that
+  withholds a percentile where the score does not transfer — see
+  [GENOMICS.md](GENOMICS.md)
+
+Inference currently takes **8–14 seconds** per scan: a Python process is spawned
+per request and loads TensorFlow from cold. It is not real-time, and the README
+should not have called it that.
 
 ### Technical Features
-- **Database Flexibility**: PostgreSQL with SQLite fallback
-- **Error Handling**: Comprehensive error boundaries
-- **Security**: Session-based authentication
-- **Real-time Updates**: WebSocket support
-- **Responsive Design**: Mobile-friendly interface
-- **Calendar Integration**: Google Calendar conflict checking
+- **PostgreSQL** via Drizzle. There is no SQLite fallback — `DATABASE_URL` is
+  required and the server refuses to start without it. When the database is
+  unreachable the in-memory store holds **no accounts**, so logins fail rather
+  than falling back to built-in credentials
+- **Encryption at rest** for clinical free text, under a rotatable keyring
+- **Append-only audit trail** for sensitive operations, and for genomic access
+- **POPIA §72 handling** for the cross-border transfer the AI assistant performs
+- **Authorisation matrix enforced in CI** on every push
+- **WebSocket** presence and notifications (single instance — state is
+  process-local)
+- **Responsive design**, light and dark
+- **Calendar integration**: Google Calendar conflict checking
+
+### Not implemented
+Named here because they have been claimed before: no DICOM, HL7 or FHIR
+interoperability; no offline mode; no MFA; English is the only language the
+translation gate currently passes; no ambient therapy module; no clinical
+validation and no regulatory clearance in any jurisdiction.
 
 ## 🛠️ Troubleshooting
 
@@ -174,6 +225,53 @@ GOOGLE_CALENDAR_CREDENTIALS=your-service-account-json  # Optional
 GOOGLE_CALENDAR_ID=your-calendar-id@group.calendar.google.com  # Optional
 NODE_ENV=production
 ```
+
+### Careful: system environment variables override `.env`
+
+`dotenv` does **not** overwrite variables that are already set. On Windows, a
+User- or Machine-level environment variable therefore wins over anything in
+`.env`, silently — editing `.env` appears to work and changes nothing.
+
+This bit us: a User-level `SESSION_SECRET=dev_secret_123` and a Machine-level
+`SESSION_SECRET=xyz789...` were shadowing the `.env` value, so the app signed
+every session cookie with a trivially guessable key regardless of the file.
+
+Check what the process actually sees before trusting `.env`:
+
+```powershell
+[Environment]::GetEnvironmentVariable('SESSION_SECRET','User')
+[Environment]::GetEnvironmentVariable('SESSION_SECRET','Machine')
+```
+
+Generate a strong secret with:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
+```
+
+The server refuses to start in production if `SESSION_SECRET` is missing, shorter
+than 64 characters, or still a placeholder. In development it warns and uses an
+ephemeral secret rather than a known one.
+
+### Backing up model artifacts
+
+`dataset/` is gitignored, so the trained models are not version controlled. The
+skin model is rebuildable from `scripts/train-skin-cancer-model.py`, the
+withdrawn lung model from `scripts/train-lung-cancer-model.py`, and the LIDC
+nodule characteriser from `scripts/train-lung-nodule-model.py` (after the
+extraction steps in `scripts/lidc_*.py`). Each costs a training run, and the
+calibration and OOD reference files beside each artifact are not rebuilt by the
+training script — back them up together.
+
+```bash
+npm run backup:models                    # copy + checksum to ../HealthAiAssist-model-backups
+npm run backup:models -- <destination>   # somewhere else
+npm run backup:models -- --verify        # re-hash an existing backup
+```
+
+The script refuses a copy whose hash does not match the source, and warns when the
+destination is on the same volume — which protects against an accidental delete
+but not against the disk failure that would actually lose the model.
 
 ### System Environment Variables (Production)
 

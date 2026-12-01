@@ -197,7 +197,7 @@ export default function MedicalProfessionalScheduler({ user, onAppointmentBooked
                     className={`cursor-pointer transition-all border-2 ${
                       selectedProfessional?.id === doctor.id 
                         ? 'border-blue-500 bg-blue-50' 
-                        : 'border-gray-200 hover:border-blue-300'
+                        : 'border-slate-200 dark:border-slate-700 hover:border-blue-300'
                     }`}
                     onClick={() => setSelectedProfessional(doctor)}
                   >
@@ -206,7 +206,7 @@ export default function MedicalProfessionalScheduler({ user, onAppointmentBooked
                         <Stethoscope className="w-5 h-5 text-blue-600" />
                         <div>
                           <h3 className="font-semibold">{doctor.name}</h3>
-                          <p className="text-sm text-gray-600">{doctor.specialty}</p>
+                          <p className="text-sm text-muted-foreground">{doctor.specialty}</p>
                         </div>
                       </div>
                       <Badge variant={doctor.available ? "default" : "secondary"}>
@@ -226,7 +226,7 @@ export default function MedicalProfessionalScheduler({ user, onAppointmentBooked
                     className={`cursor-pointer transition-all border-2 ${
                       selectedProfessional?.id === radiologist.id 
                         ? 'border-purple-500 bg-purple-50' 
-                        : 'border-gray-200 hover:border-purple-300'
+                        : 'border-slate-200 dark:border-slate-700 hover:border-purple-300'
                     }`}
                     onClick={() => setSelectedProfessional(radiologist)}
                   >
@@ -235,7 +235,7 @@ export default function MedicalProfessionalScheduler({ user, onAppointmentBooked
                         <div className="w-5 h-5 bg-purple-500 rounded-full flex items-center justify-center text-white text-xs font-bold">R</div>
                         <div>
                           <h3 className="font-semibold">{radiologist.name}</h3>
-                          <p className="text-sm text-gray-600">{radiologist.specialty}</p>
+                          <p className="text-sm text-muted-foreground">{radiologist.specialty}</p>
                         </div>
                       </div>
                       <Badge variant={radiologist.available ? "default" : "secondary"} className="bg-purple-100 text-purple-800">

@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Demo Script</title>
+<style>
+@page { size: A4; margin: 18mm 16mm 20mm 16mm; }
+
+:root {
+  --ink: #14191b;
+  --ink-mid: #454f54;
+  --ink-faint: #6b7378;
+  --rule: #d4d8d4;
+  --accent: #0e6e6b;
+  --crit: #a8302a;
+  --sunk: #f4f5f3;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  font-family: "Source Serif 4", Georgia, "Times New Roman", serif;
+  font-size: 10.5pt;
+  line-height: 1.5;
+  color: var(--ink);
+  max-width: 190mm;
+  margin: 0 auto;
+  padding: 8mm 0;
+  background: #fff;
+}
+
+h1, h2, h3, h4 {
+  font-family: "Segoe UI", Arial, Helvetica, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  page-break-after: avoid;
+}
+h1 { font-size: 21pt; border-bottom: 2.5pt solid var(--ink); padding-bottom: 4mm; margin: 0 0 6mm; }
+h2 { font-size: 14pt; margin: 9mm 0 3mm; border-bottom: 0.5pt solid var(--rule); padding-bottom: 1.5mm; }
+h3 { font-size: 11.5pt; margin: 6mm 0 2mm; }
+h4 { font-size: 10pt; margin: 4mm 0 1.5mm; color: var(--ink-mid); }
+
+p { margin: 0 0 3mm; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 3mm; padding-left: 6mm; }
+li { margin-bottom: 1.2mm; }
+
+strong { font-weight: 600; }
+
+/* Reproduction commands are the point of the document. They must be legible
+   and must not wrap in a way that changes what they say. */
+code {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+  font-size: 8.8pt;
+  background: var(--sunk);
+  padding: 0.3mm 1mm;
+  border-radius: 0.6mm;
+  word-break: break-word;
+}
+pre {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+  font-size: 8.4pt;
+  line-height: 1.45;
+  background: var(--sunk);
+  border: 0.4pt solid var(--rule);
+  border-left: 2pt solid var(--accent);
+  padding: 3mm 4mm;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+  page-break-inside: avoid;
+  margin: 0 0 4mm;
+}
+pre code { background: none; padding: 0; font-size: inherit; }
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 9pt;
+  margin: 0 0 4mm;
+  page-break-inside: avoid;
+}
+th, td {
+  border: 0.4pt solid var(--rule);
+  padding: 1.6mm 2.2mm;
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  background: var(--sunk);
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 8.2pt;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-mid);
+}
+
+blockquote {
+  margin: 0 0 4mm;
+  padding: 2.5mm 4mm;
+  border-left: 2pt solid var(--crit);
+  background: #faf3f2;
+  page-break-inside: avoid;
+}
+blockquote p:last-child { margin-bottom: 0; }
+
+hr { border: 0; border-top: 0.5pt solid var(--rule); margin: 7mm 0; }
+
+a { color: var(--accent); text-decoration: none; }
+
+.docfoot {
+  margin-top: 10mm;
+  padding-top: 3mm;
+  border-top: 1pt solid var(--ink);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 7.6pt;
+  color: var(--ink-faint);
+  line-height: 1.6;
+}
+</style>
+</head><body>
+<h1>Demonstration Script</h1>
+<p><strong>Runtime: 8 minutes.</strong> Written for a panel that has been shown clinical AI
+before and has learned to discount accuracy claims.</p>
+<h2>The one decision this script makes</h2>
+<p><strong>Three of the five demonstrations are the system refusing to answer.</strong></p>
+<p>That is deliberate and it is the whole argument. Every entrant will show a scan
+going in and a confident result coming out. What distinguishes this platform is
+what happens when it <em>should not</em> answer — and those paths are invisible unless
+you show them on purpose.</p>
+<p>Do not cut them for a tidier demo. A video showing only successes is
+indistinguishable from everyone else's.</p>
+<hr />
+<h2>Before you start</h2>
+<pre><code class="language-bash"># 1. Inference service — without it every scan takes 8-14 s instead of ~500 ms
+pip install -r inference/requirements.txt
+uvicorn inference.server:app --host 127.0.0.1 --port 8001
+
+# 2. Application
+export INFERENCE_URL=http://127.0.0.1:8001
+npm run dev
+
+# 3. Confirm both models are resident and their hashes match what gets recorded
+curl -s localhost:8001/healthz | python -m json.tool
+</code></pre>
+<p>Checklist:</p>
+<ul>
+<li>[ ] <code>/healthz</code> shows <code>"loaded": true</code> for <strong>skin</strong> and <strong>lung_nodule</strong>. (The
+      legacy lung model is also resident, for measurement; it is withdrawn from
+      serving and the application will not route to it — <code>GET /api/models/cards</code>
+      shows <code>lung</code> as DISABLED and <code>lung_nodule</code> as VALIDATION.)</li>
+<li>[ ] A LIDC slice and a labelled nodule centre to hand:
+      <code>python scripts/lidc_find_nodule_slice.py</code> prints the path and (cx, cy).</li>
+<li>[ ] A warm scan returns in <strong>~470 ms</strong>. Run two before the panel arrives — the
+      first request after start-up traces the graphs and is slower.</li>
+<li>[ ] Know the Grad-CAM number: turning it on costs <strong>~1.2 s extra</strong>, so Act I
+      lands at roughly 1.7 s, not 500 ms. Say "about a second and a half, and
+      most of that is the explanation" rather than letting a panellist notice a
+      gap between the claim and the clock.</li>
+<li>[ ] Test images to hand: a malignant dermoscopic image, a held-out chest PNG,
+      a real LIDC-IDRI DICOM (any <code>.dcm</code> under <code>dataset/manifest-1600709154662/</code>)</li>
+<li>[ ] Signed in as a patient in one browser profile, a radiologist in another</li>
+<li>[ ] Browser zoom at 100%; DevTools closed until Act IV</li>
+</ul>
+<hr />
+<h2>Act I — A result, and what travels with it <em>(90 s)</em></h2>
+<p>Upload a malignant dermoscopic image as the patient.</p>
+<p><strong>Say:</strong></p>
+<blockquote>
+<p>This is a screening triage tool. It has just produced a probability, and it has
+not produced a diagnosis. Notice what came back with the number.</p>
+</blockquote>
+<p><strong>Point at:</strong>
+- The calibrated probability — <em>"calibration measured at 0.024 expected error, so when it says 90% it is right about 90% of the time"</em>
+- <strong>Clinician review required</strong> — <em>"there is no path through this system that skips it"</em>
+- The model version — <em>"a hash of the artifact that produced this, so this result can still be explained after the model is retrained"</em></p>
+<p>Toggle the <strong>Grad-CAM overlay</strong>. It adds about 1.2 s — say so rather than
+letting it look like the base latency.</p>
+<blockquote>
+<p>This shows where the model looked. It is not a lesion boundary and not a
+measurement, and the caption says so. It is here because a clinician will not
+act on a bare probability, and nor should they.</p>
+</blockquote>
+<hr />
+<h2>Act II — The refusal that matters most <em>(2 min)</em></h2>
+<p><strong>The centrepiece.</strong> Take the <em>same</em> skin classifier and give it a chest image.</p>
+<p><strong>Say before you press anything:</strong></p>
+<blockquote>
+<p>Most clinical AI, given the wrong modality, returns a confident answer. It has
+no way to know it is out of its depth. Watch.</p>
+</blockquote>
+<p>Upload the chest image to the <strong>skin</strong> analyser.</p>
+<p><strong>Expected:</strong></p>
+<pre><code>rejected_input
+&quot;This image does not resemble the dermoscopic images the model was
+ trained on, so no classification was produced.&quot;
+oodScore: 37.04   threshold: 22.63
+</code></pre>
+<blockquote>
+<p>No classification. Not a low-confidence one — none. The measurement behind that
+is in the model card: wrong-modality images flag at 100%, held-out
+same-modality images at 0.8%.</p>
+<p>The screen is validated in both directions — the domains it must accept and
+the domains it must refuse, with the bars set before measurement. That
+measurement can fail, and Act V is what happened when it did.</p>
+</blockquote>
+<hr />
+<h2>Act III — Refusing a modality it has no model for <em>(60 s)</em></h2>
+<p>Open the scan-type menu.</p>
+<blockquote>
+<p>Breast, colon and prostate are not on this menu. They have no trained
+classifier, so the system will not offer them. Lung is not on it either, as
+of five days ago — that is Act V.</p>
+</blockquote>
+<p>If a panellist asks what happens if one is submitted directly to the API:</p>
+<pre><code class="language-bash">curl -X POST .../api/scan/upload -F &quot;image=@x.jpg&quot; -F &quot;scanType=breast&quot;
+# HTTP 503 — no diagnostic content, scan queued for manual review
+</code></pre>
+<blockquote>
+<p>An earlier version of this system filled that gap with <code>Math.random()</code>,
+including a lung path that defaulted to <code>no_cancer</code> whenever the model failed
+to load — which it always did, because the path pointed at a directory that
+existed on no deployed machine. Nothing in the response distinguished that
+fabricated negative from a real one. That is why the refusal is now the
+designed behaviour rather than an error case.</p>
+</blockquote>
+<hr />
+<h2>Act IV — Offline capture <em>(2 min)</em></h2>
+<p>The most memorable moment. DevTools → Network → <strong>Offline</strong>.</p>
+<blockquote>
+<p>A clinic on intermittent connectivity is the target user, so this is not a
+degraded mode — it is the mode.</p>
+</blockquote>
+<p>Capture a scan while offline.</p>
+<p><strong>Point at the wording, not the mechanism:</strong></p>
+<blockquote>
+<p>"Nothing has been analysed yet. These are held on this device and will upload
+when there is a connection."</p>
+<p>The queue holds an upload. It never holds a result. An offline mode that showed
+a cached or estimated finding would contradict everything in the last three
+minutes, in the one situation where the patient is least able to check.</p>
+</blockquote>
+<p>Go back online. The queue flushes and the real result appears.</p>
+<hr />
+<h2>Act V — The finding we published against ourselves <em>(2 min)</em></h2>
+<p><strong>This is the act that wins or loses the room.</strong> Open <code>GET /api/models/cards</code>
+and point at lung: <code>enabled: false</code>, <code>state: "withdrawn"</code>, and the reason.</p>
+<p><strong>Say:</strong></p>
+<blockquote>
+<p>Until five days ago this platform served a lung model, and this script had an
+act where we uploaded a real CT to it and it refused — and we said that proved
+the out-of-distribution screen worked. It did refuse. The object we had tested
+was a 128-by-128 scan from the 1990s that ships with a Python library.</p>
+<p>On the twentieth of September we pointed the same validation script at
+eighty-seven real chest CT slices from LIDC-IDRI. Eighty-four passed the
+screen, and the model gave verdicts on them. It had never been measured on CT.
+A verdict with no measured basis is a guess, and this platform's rule is to
+refuse rather than guess. So the script exited non-zero, we switched the model
+off that day, and we rewrote the claim.</p>
+</blockquote>
+<p>Then submit the real DICOM as a lung scan anyway. The interface no longer
+offers lung — a tool with no model behind it is not shown as a tool — so this
+goes to the API directly, which is also the more convincing demonstration:</p>
+<pre><code class="language-bash">curl -X POST .../api/scans/analyze -F &quot;image=@LIDC-IDRI-0001.dcm&quot; -F &quot;scanType=lung&quot;
+</code></pre>
+<p><strong>Expected:</strong> HTTP 503 —</p>
+<blockquote>
+<p><em>"Withdrawn 2026-09-20 … 84 of 87 LIDC-IDRI slices passed its
+out-of-distribution screen … Lung scans are stored and queued for a
+radiologist until a CT-trained model is bound."</em></p>
+<p>That scan is now in the radiologist's queue with no automated result attached.
+The DICOM was de-identified on the way in, the same as before. What changed is
+that nothing pretends to have read it.</p>
+<p>We could have raised the threshold until the test passed, or quietly dropped
+the domain from the script. Either would have demoed better and been worthless
+in a clinic. The replacement — a nodule characteriser trained on that same CT
+data — is on disk, calibrated, and refuses whole slices at ninety percent. It
+serves when it has a binding, through the same process that withdrew this one.</p>
+</blockquote>
+<p><strong>If there is time (60 s): the replacement.</strong> Sign in as the radiologist, open
+the Lung Nodule tab, upload the <code>.dcm</code> the script named, click the nodule at
+the printed (cx, cy), and submit for a patient.</p>
+<blockquote>
+<p>This is what replaced it, four days later, through the same governance
+process. A radiologist marks one nodule; the model says how likely a
+radiologist would be to rate it malignant. Look at what comes back: the
+probability, the threshold, the calibration, the out-of-distribution score,
+the fingerprint, the evidence class — and the words "clinical validation:
+not established". Twenty-nine malignant nodules in its test set. It is
+served under validation terms, and every screen says so.</p>
+</blockquote>
+<p>Then hand over the model card, open at the skin-tone section.</p>
+<blockquote>
+<p>The same applies here. We measured performance across skin tones and the
+finding is that <strong>our dataset cannot answer the question</strong> — 4.3% of our test
+images are brown or darker, and the darkest bin holds four images with no
+controls. We publish that rather than an encouraging average.</p>
+</blockquote>
+<hr />
+<h2>Closing <em>(30 s)</em></h2>
+<blockquote>
+<p>One serving modality at 0.86 balanced accuracy on held-out data, and one we
+withdrew last week. Both numbers are respectable for the stage and unremarkable
+against the literature, and someone in this competition will claim higher.</p>
+<p>What we would ask you to weigh instead is that this system knows when it does
+not know — and that every limitation you have just seen, we found and published
+ourselves.</p>
+</blockquote>
+<hr />
+<h2>Capacity, if asked</h2>
+<p>Measured on the development machine, one inference instance:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Warm inference</td>
+<td>~470 ms (skin)</td>
+</tr>
+<tr>
+<td>With Grad-CAM</td>
+<td>~1.7 s</td>
+</tr>
+<tr>
+<td>Sustained throughput</td>
+<td>~2 scans/second — inference is serialised behind a lock, so this is the designed ceiling, not a bottleneck to fix</td>
+</tr>
+<tr>
+<td>30 concurrent requests</td>
+<td>27 served, <strong>3 shed with 503 + Retry-After</strong>, queue drained to zero</td>
+</tr>
+</tbody>
+</table>
+<p>The shedding is the point. Past the queue depth the service refuses rather than
+accumulating work it cannot reach — and a 503 becomes a scan queued for manual
+review, so nothing is lost. Roughly 7,000 scans an hour on one instance is well
+beyond what a district hospital produces.</p>
+<hr />
+<h2>Questions to expect</h2>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><em>"Where did your training data come from?"</em></td>
+<td>Skin: a public ISIC-derived collection, 96% light-skinned — documented. Lung: unrecorded web-sourced provenance, which is why it was withdrawn once it was found answering real CT. The replacement is LIDC-IDRI (TCIA, CC BY 3.0). All stated in the model card. <strong>Do not improvise a source.</strong></td>
+</tr>
+<tr>
+<td><em>"Why is your accuracy lower than published work?"</em></td>
+<td>Small self-trained models on public data, CPU-only training. We report the measurement rather than the best number we could produce.</td>
+</tr>
+<tr>
+<td><em>"Is it a medical device?"</em></td>
+<td>Yes, under the Medicines and Related Substances Act, once it informs a clinical decision. No SAHPRA submission, no clearance, no compliance claim. Expected Class B/IIa, to be confirmed at pre-submission.</td>
+</tr>
+<tr>
+<td><em>"Has a clinician used it?"</em></td>
+<td>Answer honestly. <code>[CONFIRM before submission]</code></td>
+</tr>
+<tr>
+<td><em>"What happens to a flagged scan overnight?"</em></td>
+<td>There is no on-call path today. <code>docs/pack/FAILURE_MODES.md</code> F-03 states it as the largest operational gap, and it is a facility commitment rather than a feature.</td>
+</tr>
+<tr>
+<td><em>"Is it POPIA compliant?"</em></td>
+<td>We make no compliance claim. The DPIA records 16 risks including six unmet conditions, and names an unassigned Information Officer as the first.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>If you do not know, say so and offer to follow up.</strong> Every document in this
+pack is written to survive being checked; an improvised answer is the one thing
+that would undermine it.</p>
+<hr />
+<h2>Recording it</h2>
+<p>Same five acts. Screen capture at 1080p, no music, no speed-ramping.</p>
+<p>Show the terminal alongside the browser for Acts II and V — the OOD scores and
+the HTTP status are the evidence, and a viewer who only sees the UI has to take
+your word for it.</p>
+<p>Ninety seconds of it is the refusal paths. That is the correct proportion.</p>
+<div class="docfoot">
+Generated from DEMO_SCRIPT.md by scripts/render-doc.py.<br>
+Every figure in this document is reproducible with the commands it contains.
+HealthAI Assistant &middot; 2026 South Africa MedTech Innovation Challenge.
+</div>
+</body></html>

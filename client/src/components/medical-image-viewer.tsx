@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Slider } from '@/components/ui/slider';
 import { Badge } from '@/components/ui/badge';
+import { triageClass, triageLabel } from '@/lib/triage';
 import { 
   ZoomIn, 
   ZoomOut, 
@@ -25,7 +26,7 @@ interface MedicalImageViewerProps {
   analysisResult?: {
     hasCancer: boolean;
     confidence: number;
-    riskLevel: 'low' | 'medium' | 'high';
+    triageLevel: 'low' | 'medium' | 'high';
     findings: string[];
   } | null;
 }
@@ -102,20 +103,11 @@ export default function MedicalImageViewer({ imageFile, analysisResult }: Medica
     }
   };
 
-  const getRiskColor = (level: string) => {
-    switch (level) {
-      case 'high': return 'border-red-500 bg-red-50';
-      case 'medium': return 'border-yellow-500 bg-yellow-50';
-      case 'low': return 'border-green-500 bg-green-50';
-      default: return 'border-gray-300 bg-gray-50';
-    }
-  };
-
   if (!imageFile || !imageUrl) {
     return (
       <Card className="h-96">
         <CardContent className="flex items-center justify-center h-full">
-          <div className="text-center text-gray-500">
+          <div className="text-center text-muted-foreground">
             <Eye className="w-12 h-12 mx-auto mb-4 opacity-50" />
             <p>Upload an image to view and analyze</p>
           </div>
@@ -135,7 +127,7 @@ export default function MedicalImageViewer({ imageFile, analysisResult }: Medica
                 <Eye className="w-5 h-5 text-white" />
               </div>
               <div>
-                <h2 className="text-xl font-bold text-gray-800">Medical Image Viewer</h2>
+                <h2 className="text-xl font-bold text-foreground">Medical Image Viewer</h2>
                 <p className="text-sm text-blue-600 font-medium">AI-Powered Analysis Platform</p>
               </div>
             </span>
@@ -143,11 +135,11 @@ export default function MedicalImageViewer({ imageFile, analysisResult }: Medica
               <div className="flex flex-col items-end gap-2">
                 <Badge 
                   variant={analysisResult.hasCancer ? "destructive" : "default"}
-                  className={`${getRiskColor(analysisResult.riskLevel)} border-2 text-sm px-3 py-1`}
+                  className={`${triageClass(analysisResult.triageLevel)} border-2 text-sm px-3 py-1`}
                 >
                   {analysisResult.hasCancer ? "Abnormal" : "Normal"}
                 </Badge>
-                <span className="text-sm font-semibold text-gray-600">
+                <span className="text-sm font-semibold text-muted-foreground">
                   Confidence: {analysisResult.confidence.toFixed(1)}%
                 </span>
               </div>
@@ -177,7 +169,7 @@ export default function MedicalImageViewer({ imageFile, analysisResult }: Medica
               <Settings className="w-4 h-4 mr-1" />
               Enhance
             </Button>
-            <Button variant="outline" size="sm" onClick={handleReset} className="hover:bg-gray-50 hover:border-gray-300">
+            <Button variant="outline" size="sm" onClick={handleReset} className="hover:bg-slate-50 dark:bg-slate-800 hover:border-slate-300 dark:border-slate-600">
               Reset View
             </Button>
             <Button variant="outline" size="sm" onClick={handleDownload} className="hover:bg-indigo-50 hover:border-indigo-300">
@@ -188,13 +180,13 @@ export default function MedicalImageViewer({ imageFile, analysisResult }: Medica
 
           {/* Enhancement Controls */}
           {showEnhancements && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-4 p-6 bg-gradient-to-r from-slate-50 to-gray-50 rounded-xl border border-gray-200 shadow-inner">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-4 p-6 bg-gradient-to-r from-slate-50 to-gray-50 rounded-xl border border-slate-200 dark:border-slate-700 shadow-inner">
               <div className="space-y-3">
                 <div className="flex items-center gap-2 mb-2">
                   <div className="p-1 bg-green-100 rounded">
                     <ZoomIn className="w-4 h-4 text-green-600" />
                   </div>
-                  <label className="text-sm font-semibold text-gray-700">Zoom: {zoom}%</label>
+                  <label className="text-sm font-semibold text-foreground">Zoom: {zoom}%</label>
                 </div>
                 <Slider
                   value={[zoom]}
@@ -210,7 +202,7 @@ export default function MedicalImageViewer({ imageFile, analysisResult }: Medica
                   <div className="p-1 bg-yellow-100 rounded">
                     <Sun className="w-4 h-4 text-yellow-600" />
                   </div>
-                  <label className="text-sm font-semibold text-gray-700">Brightness: {brightness}%</label>
+                  <label className="text-sm font-semibold text-foreground">Brightness: {brightness}%</label>
                 </div>
                 <Slider
                   value={[brightness]}
@@ -226,7 +218,7 @@ export default function MedicalImageViewer({ imageFile, analysisResult }: Medica
                   <div className="p-1 bg-purple-100 rounded">
                     <Contrast className="w-4 h-4 text-purple-600" />
                   </div>
-                  <label className="text-sm font-semibold text-gray-700">Contrast: {contrast}%</label>
+                  <label className="text-sm font-semibold text-foreground">Contrast: {contrast}%</label>
                 </div>
                 <Slider
                   value={[contrast]}
@@ -247,7 +239,7 @@ export default function MedicalImageViewer({ imageFile, analysisResult }: Medica
         <CardContent className="p-0">
           <div
             ref={containerRef}
-            className="relative w-full h-[500px] bg-gradient-to-br from-gray-900 to-black overflow-hidden cursor-move border-4 border-gray-200 rounded-lg"
+            className="relative w-full h-[500px] bg-gradient-to-br from-gray-900 to-black overflow-hidden cursor-move border-4 border-slate-200 dark:border-slate-700 rounded-lg"
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
@@ -288,8 +280,8 @@ export default function MedicalImageViewer({ imageFile, analysisResult }: Medica
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between items-center">
                     <span>Risk Level:</span>
-                    <Badge className={`${getRiskColor(analysisResult.riskLevel)} text-xs`}>
-                      {analysisResult.riskLevel.toUpperCase()}
+                    <Badge className={`${triageClass(analysisResult.triageLevel)} text-xs`}>
+                      {triageLabel(analysisResult.triageLevel)}
                     </Badge>
                   </div>
                   <div className="flex justify-between items-center">
@@ -320,40 +312,40 @@ export default function MedicalImageViewer({ imageFile, analysisResult }: Medica
       {/* Enhanced Image Information */}
       <Card className="shadow-lg border-0 bg-gradient-to-r from-gray-50 to-slate-50">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-gray-800">
+          <CardTitle className="flex items-center gap-2 text-foreground">
             <FileText className="w-5 h-5 text-blue-600" />
             Image Information
           </CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            <div className="p-4 bg-white rounded-lg shadow-sm border border-gray-200">
+            <div className="p-4 bg-white rounded-lg shadow-sm border border-slate-200 dark:border-slate-700">
               <div className="flex items-center gap-2 mb-2">
                 <FileText className="w-4 h-4 text-blue-500" />
-                <span className="text-sm font-semibold text-gray-600">File Name</span>
+                <span className="text-sm font-semibold text-muted-foreground">File Name</span>
               </div>
-              <p className="font-bold text-gray-800 truncate" title={imageFile.name}>{imageFile.name}</p>
+              <p className="font-bold text-foreground truncate" title={imageFile.name}>{imageFile.name}</p>
             </div>
-            <div className="p-4 bg-white rounded-lg shadow-sm border border-gray-200">
+            <div className="p-4 bg-white rounded-lg shadow-sm border border-slate-200 dark:border-slate-700">
               <div className="flex items-center gap-2 mb-2">
                 <Activity className="w-4 h-4 text-green-500" />
-                <span className="text-sm font-semibold text-gray-600">File Size</span>
+                <span className="text-sm font-semibold text-muted-foreground">File Size</span>
               </div>
-              <p className="font-bold text-gray-800">{(imageFile.size / 1024 / 1024).toFixed(2)} MB</p>
+              <p className="font-bold text-foreground">{(imageFile.size / 1024 / 1024).toFixed(2)} MB</p>
             </div>
-            <div className="p-4 bg-white rounded-lg shadow-sm border border-gray-200">
+            <div className="p-4 bg-white rounded-lg shadow-sm border border-slate-200 dark:border-slate-700">
               <div className="flex items-center gap-2 mb-2">
                 <Settings className="w-4 h-4 text-purple-500" />
-                <span className="text-sm font-semibold text-gray-600">File Type</span>
+                <span className="text-sm font-semibold text-muted-foreground">File Type</span>
               </div>
-              <p className="font-bold text-gray-800">{imageFile.type}</p>
+              <p className="font-bold text-foreground">{imageFile.type}</p>
             </div>
-            <div className="p-4 bg-white rounded-lg shadow-sm border border-gray-200">
+            <div className="p-4 bg-white rounded-lg shadow-sm border border-slate-200 dark:border-slate-700">
               <div className="flex items-center gap-2 mb-2">
                 <Clock className="w-4 h-4 text-orange-500" />
-                <span className="text-sm font-semibold text-gray-600">Last Modified</span>
+                <span className="text-sm font-semibold text-muted-foreground">Last Modified</span>
               </div>
-              <p className="font-bold text-gray-800">{new Date(imageFile.lastModified).toLocaleDateString()}</p>
+              <p className="font-bold text-foreground">{new Date(imageFile.lastModified).toLocaleDateString()}</p>
             </div>
           </div>
         </CardContent>

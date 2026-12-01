@@ -24,7 +24,6 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
     time: string;
     doctor: string;
     doctorId: number;
-    doctorEmail: string;
   }>>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
 
@@ -32,13 +31,17 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
   const queryClient = useQueryClient();
 
   // Fetch appointments with real-time updates
-  const { data: appointments = [], isLoading } = useQuery({
+  const { data: appointments = [], isLoading, isError: appointmentsError } = useQuery({
     queryKey: ['/api/patient/appointments'],
     queryFn: async () => {
       const response = await fetch('/api/patient/appointments', {
         credentials: 'include'
       });
-      if (!response.ok) return [];
+      // A failed request is an error, not an empty diary. `return []` here told
+      // a patient they had no appointments whenever their session had expired.
+      if (!response.ok) {
+        throw new Error(`Your appointments could not be loaded (${response.status}).`);
+      }
       return response.json();
     },
     refetchInterval: 5000, // Refetch every 5 seconds
@@ -52,7 +55,9 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
       const response = await fetch('/api/doctors/available', {
         credentials: 'include'
       });
-      if (!response.ok) return [];
+      if (!response.ok) {
+        throw new Error(`The clinician list could not be loaded (${response.status}).`);
+      }
       return response.json();
     },
     refetchInterval: 10000, // Refetch every 10 seconds
@@ -67,8 +72,8 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
       appointmentTime: string;
       type: string;
       provider: string;
+      doctorId: number;
       doctorName: string;
-      doctorEmail: string;
       reason: string;
     }) => {
       const response = await fetch('/api/patient/appointments', {
@@ -125,41 +130,54 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
 
     setLoadingSlots(true);
     try {
-      // Check real availability from server
-      const response = await fetch(`/api/appointments/available-slots?date=${bookingForm.date}&type=${bookingForm.type}`, {
-        credentials: 'include'
-      });
-      
-      if (response.ok) {
-        const serverSlots = await response.json();
-        setAvailableSlots(serverSlots);
-      } else {
-        // Fallback: Generate slots and check against existing appointments
-        const allTimeSlots = ['09:00 AM', '10:30 AM', '02:00 PM', '03:30 PM', '04:00 PM'];
-        const bookedSlots = appointments
-          .filter((apt: any) => apt.appointmentDate === bookingForm.date)
-          .map((apt: any) => apt.appointmentTime);
-        
-        const availableTimeSlots = allTimeSlots.filter(time => !bookedSlots.includes(time));
-        
-        const slots = availableTimeSlots.map(time => {
-          const doctor = availableDoctors.find((d: any) => d.role === (bookingForm.provider || 'doctor')) || availableDoctors[0];
-          return {
-            time,
-            doctor: doctor?.name || (bookingForm.provider === 'radiologist' ? 'Dr. Radiologist' : 'Dr. Available'),
-            doctorId: doctor?.id || 1,
-            doctorEmail: doctor?.email || 'doctor@healthai.com'
-          };
-        });
-        
-        setAvailableSlots(slots);
+      // The endpoint is addressed by year and month, and answers with a map of
+      // date -> slots.
+      //
+      // This used to send ?date=&type=, which the server does not read: it parsed
+      // year and month out of the query, got NaN for both, and fell back to the
+      // current month. The response was therefore an object keyed by date, while
+      // this component stored it straight into an array-typed state and rendered
+      // `availableSlots.length > 0`. On an object that is undefined, so the
+      // picker showed "No slots available for selected date" for every date,
+      // whatever the calendar actually held. The request never failed either, so
+      // the fabricated fallback below it never ran and merely sat there — it
+      // invented five fixed times attributed to "Dr. Available" at doctorId 1.
+      const [year, month] = bookingForm.date.split('-');
+      const response = await fetch(
+        `/api/appointments/available-slots?year=${year}&month=${Number(month)}`,
+        { credentials: 'include' }
+      );
+
+      if (!response.ok) {
+        throw new Error('The availability service is unavailable');
       }
-      
+
+      const byDate = await response.json();
+      const forDate = Array.isArray(byDate[bookingForm.date]) ? byDate[bookingForm.date] : [];
+
+      // Honour the requested provider type instead of showing every clinician's
+      // slots regardless of what was asked for.
+      const wanted = bookingForm.provider || 'doctor';
+      setAvailableSlots(
+        forDate
+          .filter((slot: any) => !bookingForm.provider || slot.role === wanted)
+          .map((slot: any) => ({
+            time: slot.time,
+            doctor: slot.doctor,
+            doctorId: slot.doctorId,
+          }))
+      );
+
       setShowTimeSlots(true);
     } catch (error) {
+      // No invented slots on failure. Showing times that were never checked
+      // means the patient books one and the server rejects it, or worse, does
+      // not.
+      setAvailableSlots([]);
+      setShowTimeSlots(false);
       toast({
-        title: "Error",
-        description: "Failed to check availability. Please try again.",
+        title: "Could not check availability",
+        description: error instanceof Error ? error.message : "Please try again.",
         variant: "destructive",
       });
     } finally {
@@ -171,16 +189,18 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
     time: string;
     doctor: string;
     doctorId: number;
-    doctorEmail: string;
   }) => {
     const appointmentData = {
+      // patientId is ignored by the server for patient sessions — it books
+      // for whoever is logged in — and is sent only so staff booking on a
+      // patient's behalf continues to work.
       patientId: user.id,
       appointmentDate: bookingForm.date,
       appointmentTime: slot.time,
       type: bookingForm.type,
       provider: bookingForm.provider,
+      doctorId: slot.doctorId,
       doctorName: slot.doctor,
-      doctorEmail: slot.doctorEmail,
       reason: bookingForm.reason
     };
     
@@ -202,10 +222,12 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
         dateTime: new Date(new Date(`${bookingForm.date}T${convertTo24Hour(slot.time)}`).getTime() + 60*60*1000).toISOString(),
         timeZone: 'UTC'
       },
-      attendees: [
-        { email: user.email },
-        { email: slot.doctorEmail }
-      ]
+      // Only the patient is invited from the browser. The clinician's address
+      // used to be attached here, defaulting to a literal 'doctor@healthai.com'
+      // when it was missing — and the public clinician endpoint no longer
+      // hands out staff email addresses at all. Inviting the clinician is the
+      // server's job, from the record it just wrote.
+      attendees: [{ email: user.email }]
     };
     
     try {
@@ -246,7 +268,7 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
       case 'scheduled': return 'bg-blue-100 text-blue-800 border-blue-300';
       case 'completed': return 'bg-green-100 text-green-800 border-green-300';
       case 'cancelled': return 'bg-red-100 text-red-800 border-red-300';
-      default: return 'bg-gray-100 text-gray-800 border-gray-300';
+      default: return 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-600';
     }
   };
 
@@ -266,7 +288,7 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
             </CardHeader>
             <CardContent className="space-y-6">
               <div className="space-y-2">
-                <Label htmlFor="type" className="font-semibold text-gray-800 flex items-center gap-2">
+                <Label htmlFor="type" className="font-semibold text-foreground flex items-center gap-2">
                   <Stethoscope className="w-4 h-4" />
                   Appointment Type
                 </Label>
@@ -285,7 +307,7 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
               </div>
               
               <div className="space-y-2">
-                <Label htmlFor="provider" className="font-semibold text-gray-800 flex items-center gap-2">
+                <Label htmlFor="provider" className="font-semibold text-foreground flex items-center gap-2">
                   <User className="w-4 h-4" />
                   Healthcare Provider
                 </Label>
@@ -302,7 +324,7 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
               
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="date" className="font-semibold text-gray-800 flex items-center gap-2">
+                  <Label htmlFor="date" className="font-semibold text-foreground flex items-center gap-2">
                     <Calendar className="w-4 h-4" />
                     Appointment Date
                   </Label>
@@ -319,7 +341,7 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="time" className="font-semibold text-gray-800 flex items-center gap-2">
+                  <Label htmlFor="time" className="font-semibold text-foreground flex items-center gap-2">
                     <Clock className="w-4 h-4" />
                     Available Times
                   </Label>
@@ -335,7 +357,7 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
               </div>
               
               <div className="space-y-2">
-                <Label htmlFor="reason" className="font-semibold text-gray-800 flex items-center gap-2">
+                <Label htmlFor="reason" className="font-semibold text-foreground flex items-center gap-2">
                   <FileText className="w-4 h-4" />
                   Reason for Visit
                 </Label>
@@ -468,7 +490,11 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
                         </div>
                         <div>
                           <h4 className="font-medium text-slate-900 dark:text-white">{appointment.type || 'Consultation'}</h4>
-                          <p className="text-sm text-slate-600 dark:text-slate-400">{appointment.doctorName || 'Dr. Available'}</p>
+                          {/* Was `|| 'Dr. Available'`, which put a clinician who
+                              does not exist on a patient's confirmed appointment. */}
+                          <p className="text-sm text-slate-600 dark:text-slate-400">
+                            {appointment.doctorName || 'Clinician to be confirmed'}
+                          </p>
                         </div>
                       </div>
                       
@@ -496,6 +522,16 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
                   </div>
                 </div>
               ))
+            ) : appointmentsError ? (
+              /* Distinguished from a genuinely empty diary. Before the query
+                 stopped swallowing its errors, both looked like this block. */
+              <div className="text-center py-12">
+                <Calendar className="w-12 h-12 text-orange-400 mx-auto mb-4" />
+                <p className="text-orange-500">Your appointments could not be loaded</p>
+                <p className="text-sm text-slate-400 dark:text-slate-500 mt-1">
+                  This does not mean you have none. Reload, or sign in again.
+                </p>
+              </div>
             ) : (
               <div className="text-center py-12">
                 <Calendar className="w-12 h-12 text-slate-400 mx-auto mb-4" />

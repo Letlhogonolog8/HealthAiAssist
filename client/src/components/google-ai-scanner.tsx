@@ -6,12 +6,31 @@ import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Upload, Brain, AlertTriangle, CheckCircle, FileImage, Zap, X } from 'lucide-react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 // import { apiRequest } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
+import { submitScan, describeRejection, describeNotAnalysed } from '@/lib/submit-scan';
 import MedicalImageViewer from './medical-image-viewer';
 import { AnalysisResultsDisplay } from './AnalysisResultsDisplay';
+import { AiResultSummary, type ResultDetail } from './ai-result-summary';
 
+/**
+ * The response shape /api/scans/analyze actually returns.
+ *
+ * This interface used to declare four more fields: `metastasisDetected`,
+ * `metastasisStage` ('early' | 'intermediate' | 'advanced' | 'none'), a
+ * `bloodMarkersAnalysis` object of tumour markers and suggested blood tests, and
+ * a `cancerType` union covering breast, prostate and cervical.
+ *
+ * The server returns none of them, and could not: the pipeline runs a binary
+ * image classifier per modality, and only skin and lung have one. Staging a
+ * metastasis, reading a tumour marker panel and classifying a cervical or
+ * prostate lesion are four separate capabilities that do not exist here.
+ *
+ * A type that describes a richer response than the server sends is not
+ * harmless. It is the shape the next person writing UI will render against, and
+ * every optional field reads as "sometimes present" rather than "never".
+ */
 interface AnalysisResult {
   scan: {
     id: number;
@@ -24,93 +43,84 @@ interface AnalysisResult {
   analysis: {
     hasCancer: boolean;
     confidence: number;
-    riskLevel: 'low' | 'medium' | 'high';
+    triageLevel: 'low' | 'medium' | 'high';
     findings: string[];
     recommendations: string[];
-    cancerType?: 'breast' | 'prostate' | 'lung' | 'cervical' | 'skin' | 'unknown';
-    metastasisDetected?: boolean;
-    metastasisStage?: 'early' | 'intermediate' | 'advanced' | 'none';
-    bloodMarkersAnalysis?: {
-      tumorMarkers: string[];
-      abnormalValues: number;
-      suggestedBloodTests: string[];
-    };
+    /** Only the modalities with a trained classifier. */
+    cancerType?: 'lung' | 'skin' | 'unknown';
+    /** The structured record — the numbers the result is made of. */
+    detail?: ResultDetail | null;
   };
 }
 
 export default function GoogleAIScannerFixed() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [scanType, setScanType] = useState<string>('');
+
+  /**
+   * What the server will actually analyse.
+   *
+   * Read from the registry rather than written into this file, so the options
+   * and the resolver cannot drift apart again.
+   */
+  const { data: modelCards, isLoading: modelsLoading } = useQuery<{
+    models: Array<{ scanType: string; enabled: boolean }>;
+  }>({
+    queryKey: ['/api/models/cards'],
+    queryFn: async () => (await fetch('/api/models/cards')).json(),
+  });
+
+  const availableScanTypes = (modelCards?.models ?? []).filter((m) => m.enabled);
+
+  /** What each registry key accepts, for the option label. */
+  const ACCEPTS: Record<string, string> = {
+    lung: 'Chest X-ray or CT',
+    skin: 'Dermoscopy or clinical photograph',
+  };
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
+  /**
+   * The bespoke retry loop that used to live here is gone.
+   *
+   * It made three in-memory attempts with backoff, which is worse than what
+   * submitScan does for the failure it was aimed at: a queued scan survives the
+   * page being closed, three retries in a closed tab do not. It also retried
+   * 5xx indiscriminately, including the 503 that means "no validated model
+   * exists" — a refusal that will never succeed on attempt two, delaying the
+   * honest answer by several seconds to arrive at the same place.
+   */
   const analyzeImageMutation = useMutation({
     mutationFn: async ({ file, scanType }: { file: File; scanType: string }) => {
-      const formData = new FormData();
-      formData.append('image', file);
-      formData.append('scanType', scanType);
-      
-      // Retry logic with timeout handling for production deployment
-      let lastError;
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 45000); // 45 second timeout
-          
-          const response = await fetch('/api/scans/analyze', {
-            method: 'POST',
-            body: formData,
-            signal: controller.signal,
-            credentials: 'include',
-            headers: {
-              'Connection': 'keep-alive',
-            }
-          });
-          
-          clearTimeout(timeoutId);
-          
-          if (!response.ok) {
-            if (response.status >= 500 && attempt < 3) {
-              await new Promise(resolve => setTimeout(resolve, 1500 * attempt));
-              continue;
-            }
-            throw new Error(`Analysis failed with status ${response.status}`);
-          }
-          
-          return response.json();
-        } catch (error: any) {
-          lastError = error;
-          
-          if (error.name === 'AbortError') {
-            if (attempt < 3) {
-              await new Promise(resolve => setTimeout(resolve, 2000));
-              continue;
-            }
-            throw new Error('Analysis timed out. Please try with a smaller image.');
-          }
-          
-          if (error.message?.includes('ERR_CONNECTION_RESET') || 
-              error.message?.includes('fetch') || 
-              error.message?.includes('network')) {
-            if (attempt < 3) {
-              await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
-              continue;
-            }
-            throw new Error('Connection interrupted. Please check your network and try again.');
-          }
-          
-          if (attempt === 3) {
-            throw error;
-          }
-          
-          await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
-        }
+      const outcome = await submitScan({ image: file, fileName: file.name, scanType });
+
+      if (outcome.kind === 'rejected') {
+        const { title, description } = describeRejection(outcome.status, outcome.body);
+        throw new Error(`${title}. ${description}`);
       }
-      throw lastError || new Error('Analysis failed after multiple attempts');
+
+      return outcome;
     },
-    onSuccess: (data) => {
-      setAnalysisResult(data);
+    onSuccess: (outcome) => {
+      // The whole response body was assigned to analysisResult unguarded, so a
+      // 200 carrying no analysis populated the result panel with a shape whose
+      // `analysis` field is undefined, under the heading "Analysis Complete".
+      if (outcome.kind === 'queued' || outcome.kind === 'not_analysed') {
+        setAnalysisResult(null);
+        toast(
+          outcome.kind === 'queued'
+            ? {
+                title: 'Saved on this device',
+                description:
+                  'You are offline, so nothing has been analysed yet. This scan will upload automatically when you have a connection.',
+              }
+            : describeNotAnalysed(outcome.body)
+        );
+        return;
+      }
+
+      setAnalysisResult(outcome.body);
       queryClient.invalidateQueries({ queryKey: ['/api/scans'] });
       toast({
         title: "Analysis Complete",
@@ -177,7 +187,7 @@ export default function GoogleAIScannerFixed() {
       case 'high': return 'bg-red-100 text-red-800 border-red-300';
       case 'medium': return 'bg-yellow-100 text-yellow-800 border-yellow-300';
       case 'low': return 'bg-green-100 text-green-800 border-green-300';
-      default: return 'bg-gray-100 text-gray-800 border-gray-300';
+      default: return 'bg-slate-100 dark:bg-slate-700 text-foreground border-slate-300 dark:border-slate-600';
     }
   };
 
@@ -195,16 +205,16 @@ export default function GoogleAIScannerFixed() {
         </CardHeader>
         <CardContent className="space-y-6">
           {/* Simple File Upload Button */}
-          <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center space-y-4">
+          <div className="border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-lg p-8 text-center space-y-4">
             {selectedFile ? (
               <div className="space-y-4">
                 <FileImage className="w-16 h-16 mx-auto text-green-600" />
                 <div>
                   <p className="font-medium text-lg">{selectedFile.name}</p>
-                  <p className="text-sm text-gray-500">
+                  <p className="text-sm text-muted-foreground">
                     Size: {(selectedFile.size / 1024 / 1024).toFixed(2)} MB
                   </p>
-                  <p className="text-sm text-gray-500">
+                  <p className="text-sm text-muted-foreground">
                     Type: {selectedFile.type}
                   </p>
                 </div>
@@ -236,11 +246,11 @@ export default function GoogleAIScannerFixed() {
                 <Upload className="w-16 h-16 mx-auto text-gray-400" />
                 <div>
                   <h3 className="text-lg font-medium">Upload Medical Image</h3>
-                  <p className="text-gray-500">
+                  <p className="text-muted-foreground">
                     Select a medical scan image for AI analysis
                   </p>
                   <p className="text-sm text-gray-400 mt-2">
-                    Supported formats: JPEG, PNG, TIFF, WEBP, AVIF • Max size: 50MB
+                    Supported formats: JPEG, PNG, TIFF, WEBP, AVIF • Max size: 10MB
                   </p>
                 </div>
                 <Button
@@ -265,22 +275,40 @@ export default function GoogleAIScannerFixed() {
           {/* Scan Type Selection */}
           <div className="space-y-3">
             <label className="text-sm font-medium">Medical Scan Type</label>
-            <Select value={scanType} onValueChange={setScanType}>
+            <Select value={scanType} onValueChange={setScanType} disabled={modelsLoading}>
               <SelectTrigger>
                 <SelectValue placeholder="Choose the type of medical scan" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="mammography">Mammography (Breast Cancer Screening)</SelectItem>
-                <SelectItem value="chest_xray">Chest X-Ray (Lung Cancer Detection)</SelectItem>
-                <SelectItem value="ct_scan">CT Scan (Comprehensive Imaging)</SelectItem>
-                <SelectItem value="mri">MRI (Magnetic Resonance Imaging)</SelectItem>
-                <SelectItem value="prostate">Prostate MRI (Prostate Cancer)</SelectItem>
-                <SelectItem value="cervical">Cervical Screening (Cervical Cancer)</SelectItem>
-                <SelectItem value="skin">Dermatological Imaging (Skin Cancer)</SelectItem>
-                <SelectItem value="ultrasound">Ultrasound Imaging</SelectItem>
-                <SelectItem value="pet_scan">PET Scan (Metabolic Imaging)</SelectItem>
+                {availableScanTypes.map((model) => (
+                  <SelectItem key={model.scanType} value={model.scanType}>
+                    <span className="capitalize">{model.scanType}</span>
+                    {ACCEPTS[model.scanType] && (
+                      <span className="text-muted-foreground"> — {ACCEPTS[model.scanType]}</span>
+                    )}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
+
+            {!modelsLoading && availableScanTypes.length === 0 && (
+              <p className="text-sm text-amber-600">
+                No imaging model is currently being served. An upload would be queued
+                for a human rather than analysed.
+              </p>
+            )}
+
+            {/*
+              Named, not hidden. This dropdown used to list mammography, prostate
+              MRI, cervical screening, ultrasound, PET and CT — none of which has
+              a classifier. Selecting one uploaded the image and then failed.
+            */}
+            {!modelsLoading && availableScanTypes.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Only these have a trained model. Breast, prostate and cervical imaging
+                are not analysed by this platform.
+              </p>
+            )}
           </div>
 
           {/* Analysis Button */}
@@ -299,10 +327,10 @@ export default function GoogleAIScannerFixed() {
               ) : (
                 <div className="flex items-center justify-center space-x-2">
                   <Brain className="w-5 h-5" />
+                  {/* A "Professional Grade" badge sat here. This platform holds
+                      no regulatory clearance and has had no clinical validation;
+                      the model cards say so on every other screen. */}
                   <span>Start AI Analysis</span>
-                  <Badge variant="secondary" className="ml-2 bg-white bg-opacity-20 text-white">
-                    Professional Grade
-                  </Badge>
                 </div>
               )}
             </Button>
@@ -311,7 +339,7 @@ export default function GoogleAIScannerFixed() {
             {analyzeImageMutation.isPending && (
               <div className="text-center space-y-2">
                 <Progress value={65} className="w-full" />
-                <p className="text-sm text-gray-600">
+                <p className="text-sm text-muted-foreground">
                   Analyzing medical image with advanced Health AI algorithms...
                 </p>
               </div>
@@ -329,12 +357,21 @@ export default function GoogleAIScannerFixed() {
               New Analysis
             </Button>
           </div>
+          {analysisResult.analysis.detail && (
+            <div className="mb-6">
+              <AiResultSummary
+                detail={analysisResult.analysis.detail}
+                scanType={analysisResult.scan?.scanType || scanType}
+                flagged={analysisResult.analysis.hasCancer}
+              />
+            </div>
+          )}
           <AnalysisResultsDisplay 
             analysisData={{
               title: "Analysis Results",
               subtitle: "Health AI-powered medical image analysis completed",
               confidence: analysisResult.analysis.confidence,
-              riskLevel: analysisResult.analysis.riskLevel,
+              triageLevel: analysisResult.analysis.triageLevel,
               primaryFinding: analysisResult.analysis.hasCancer ? 'Abnormal findings detected' : 'Normal',
               cancerType: analysisResult.analysis.cancerType ? `${analysisResult.analysis.cancerType} Cancer` : 'No abnormal findings detected',
               scanType: analysisResult?.scan?.scanType || scanType || 'mri',
@@ -353,22 +390,22 @@ export default function GoogleAIScannerFixed() {
                 minute: '2-digit',
                 second: '2-digit'
               }),
-              scanId: `#${analysisResult?.scan?.id?.toString().padStart(4, '0') || Math.floor(Math.random() * 9999).toString().padStart(4, '0')}`,
-              detailedFindings: analysisResult.analysis.findings.length > 0 ? analysisResult.analysis.findings : [
-                "Comprehensive AI analysis completed with high precision",
-                "Image quality assessment shows optimal resolution", 
-                "Anatomical structures clearly identified and analyzed",
-                "Advanced pattern recognition algorithms applied",
-                "Multi-layer neural network processing completed"
-              ],
-              recommendations: analysisResult.analysis.recommendations.length > 0 ? analysisResult.analysis.recommendations : [
-                "Continue routine screening as recommended",
-                "Maintain current preventive care protocols",
-                "Follow-up imaging per established guidelines",
-                "Patient education on risk factor management",
-                "Regular monitoring and surveillance recommended"
-              ],
-              additionalInfo: "Google Cloud analysis shows normal patterns"
+              // An absent scan id used to be replaced with a random four-digit
+              // number, giving the patient an identifier that matches no record
+              // and that a clinician cannot look up.
+              scanId: analysisResult?.scan?.id
+                ? `#${analysisResult.scan.id.toString().padStart(4, '0')}`
+                : 'Not recorded',
+
+              // Empty findings and recommendations were padded with sentences
+              // that sound like results but describe nothing measured —
+              // "Anatomical structures clearly identified and analyzed",
+              // "Continue routine screening as recommended". An empty list
+              // means the analysis produced no findings, and saying so is the
+              // only accurate rendering of that.
+              detailedFindings: analysisResult.analysis.findings,
+              recommendations: analysisResult.analysis.recommendations,
+              additionalInfo: undefined
             }}
           />
         </div>

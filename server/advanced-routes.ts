@@ -1,11 +1,10 @@
 import express from 'express';
-import aiRoutes from './ai-routes';
 import { analyticsEngine } from './analytics-engine';
 import { 
   TwoFactorAuth, 
   AuditLogger, 
   ComplianceChecker,
-  SessionManager,
+  SessionStore,
   SecurityMonitor,
   PasswordSecurity
 } from './advanced-security';
@@ -17,14 +16,18 @@ import {
   BundleOptimizer,
   AssetOptimizer
 } from './performance-optimizer';
-import { requireAuth, requireMedicalAccess, bypassAuthForDebug, AuthenticatedRequest } from './security-config';
+import { requireAuth, requireMedicalAccess, AuthenticatedRequest } from './security-config';
 
 const router = express.Router();
 
 // ===================
 // AI ENHANCEMENT ROUTES
 // ===================
-router.use('/ai', aiRoutes);
+// `/ai/*` (server/ai-routes.ts) is gone. It was a second analysis path over
+// TensorFlow.js stand-in models declared for modalities that had no model —
+// breast, eye — and it reported their invented names and versions as status.
+// The one analysis path is POST /api/scans/analyze; the one list of models is
+// MODEL_REGISTRY.
 
 // ===================
 // ADVANCED SECURITY ROUTES
@@ -121,45 +124,55 @@ router.post('/security/2fa/verify', requireAuth, async (req: AuthenticatedReques
   }
 });
 
-// Security Compliance Report
+/**
+ * An inventory of observable security controls.
+ *
+ * This returned `compliance.hipaa.compliant` and an `overallScore` out of 100.
+ * Both are gone: the score was computed from whether three environment
+ * variables were set, and HIPAA is United States law that does not govern this
+ * South African platform. See the note on ComplianceChecker.
+ *
+ * What is returned instead names each control, its observed state, and how that
+ * state was established — including "not_assessable_here" for the several that
+ * a web server genuinely cannot determine about its own organisation. There is
+ * no summary field, because the summary was the untrue part.
+ */
 router.get('/security/compliance', requireMedicalAccess, async (req, res) => {
   try {
-    const [hipaaCompliance, soc2Compliance] = await Promise.all([
-      ComplianceChecker.checkHIPAACompliance(),
-      ComplianceChecker.checkSOC2Compliance()
-    ]);
+    const controls = await ComplianceChecker.controlInventory();
 
     res.json({
       timestamp: new Date().toISOString(),
-      compliance: {
-        hipaa: hipaaCompliance,
-        soc2: soc2Compliance
-      },
-      overallScore: (
-        (hipaaCompliance.compliant ? 50 : 0) + 
-        (Object.values(soc2Compliance.controlsStatus).filter(Boolean).length / Object.keys(soc2Compliance.controlsStatus).length * 50)
-      ),
-      recommendations: [
-        ...hipaaCompliance.recommendations,
-        ...soc2Compliance.recommendations
-      ].slice(0, 10)
+      // Named so no caller mistakes this for a compliance assessment. It is a
+      // list of things that were checked, by a process that can only see itself.
+      reportType: 'observable_control_inventory',
+      applicableFramework: 'POPIA (Protection of Personal Information Act, South Africa)',
+      notAnAssessment:
+        'This lists controls this application can observe about itself. It is not ' +
+        'a compliance assessment, it is not an audit, and it establishes conformity ' +
+        'with no standard. The POPIA impact assessment is docs/DPIA.md.',
+      controls,
     });
 
   } catch (error) {
-    console.error('Compliance check error:', error);
-    res.status(500).json({ error: 'Failed to generate compliance report' });
+    console.error('Control inventory error:', error);
+    res.status(500).json({ error: 'Failed to build control inventory' });
   }
 });
 
 // Active Sessions Management
 router.get('/security/sessions', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
-    const sessions = SessionManager.getActiveSessionsForUser(req.session.user?.id!);
-    
+    const sessions = await SessionStore.listForUser(req.session.user?.id!);
+    const withCurrent = sessions.map((session) => ({
+      ...session,
+      current: session.sessionId === req.sessionID,
+    }));
+
     res.json({
       currentSession: req.sessionID,
-      activeSessions: sessions,
-      totalSessions: sessions.length
+      activeSessions: withCurrent,
+      totalSessions: withCurrent.length
     });
 
   } catch (error) {
@@ -171,7 +184,7 @@ router.get('/security/sessions', requireAuth, async (req: AuthenticatedRequest, 
 // Terminate All Sessions
 router.post('/security/sessions/terminate-all', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
-    const terminatedCount = SessionManager.terminateAllUserSessions(
+    const terminatedCount = await SessionStore.terminateAllExcept(
       req.session.user?.id!,
       req.sessionID
     );
@@ -187,10 +200,16 @@ router.post('/security/sessions/terminate-all', requireAuth, async (req: Authent
       metadata: { terminatedSessions: terminatedCount }
     });
 
-    res.json({ 
-      success: true, 
+    res.json({
+      success: true,
       terminatedSessions: terminatedCount,
-      message: 'All other sessions have been terminated'
+      // Says what happened. The previous message asserted that all other
+      // sessions were terminated even when the count was zero because none had
+      // ever been tracked.
+      message:
+        terminatedCount === 0
+          ? 'No other active sessions were found'
+          : `${terminatedCount} other session(s) terminated`
     });
 
   } catch (error) {
@@ -234,11 +253,14 @@ router.get('/analytics/medical-insights', requireMedicalAccess, async (req, res)
   try {
     const insights = await analyticsEngine.generateMedicalInsights();
     
+    // `highConfidenceInsights` counted insights whose confidence exceeded 0.8,
+    // where the confidences were three hardcoded constants. The count was
+    // therefore fixed by the source rather than by the data.
     res.json({
       insights,
       generatedAt: new Date().toISOString(),
       totalInsights: insights.length,
-      highConfidenceInsights: insights.filter(i => i.confidence > 0.8).length
+      scoredInsights: insights.filter((i) => i.confidence !== null).length
     });
 
   } catch (error) {
@@ -266,7 +288,7 @@ router.get('/analytics/user-behavior', requireMedicalAccess, async (req, res) =>
 });
 
 // System Performance Metrics
-router.get('/analytics/performance', bypassAuthForDebug, requireAuth, requireMedicalAccess, async (req, res) => {
+router.get('/analytics/performance', requireAuth, requireMedicalAccess, async (req, res) => {
   try {
     const metrics = await analyticsEngine.getSystemPerformanceMetrics();
     const performanceMetrics = PerformanceMonitor.getMetricsSummary();
@@ -380,18 +402,17 @@ router.post('/performance/cache/clear', requireMedicalAccess, async (req, res) =
 // Database Performance Analysis
 router.get('/performance/database', requireMedicalAccess, async (req, res) => {
   try {
-    const analysis = await databaseOptimizer.analyzeQueryPerformance();
-    const connectionStats = databaseOptimizer.getConnectionPoolStats();
+    const [analysis, connectionStats] = await Promise.all([
+      databaseOptimizer.analyzeQueryPerformance(),
+      databaseOptimizer.getConnectionPoolStats(),
+    ]);
 
+    // The static "recommendations" list that used to be returned alongside this
+    // has been dropped. It was the same four lines regardless of what the
+    // database was doing, which made it advice-shaped noise rather than advice.
     res.json({
       queryAnalysis: analysis,
       connectionPool: connectionStats,
-      recommendations: [
-        'Implement query result caching',
-        'Add database monitoring',
-        'Optimize slow queries',
-        'Consider read replicas for heavy read workloads'
-      ]
     });
 
   } catch (error) {

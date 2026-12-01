@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox";
 import { useMutation } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
+import { submitScan, describeRejection, describeNotAnalysed } from "@/lib/submit-scan";
 import { Camera, Upload, Eye, AlertTriangle, CheckCircle, Info, Sun, Zap, Target, Heart } from "lucide-react";
 import ScheduleDermatologistDialog from "./schedule-dermatologist-dialog";
 
@@ -64,26 +65,61 @@ export default function SkinCancerAnalyzer() {
   });
   const [activeTab, setActiveTab] = useState('upload');
 
+  /**
+   * Routed through submitScan rather than its own fetch.
+   *
+   * This handler read `data.analysis.malignancyRisk` with no guard, so a 200
+   * carrying no analysis — which is what a scan submitted without consent to
+   * automated analysis returns — threw a TypeError on undefined and surfaced
+   * as "Analysis Failed", a wrong explanation of a normal outcome.
+   *
+   * `lesionData` is no longer sent. handleScanAnalysis reads only scanType and
+   * patientId, so it was never stored or used; it is dropped here rather than
+   * carried as a field that looks meaningful and is not.
+   */
   const skinAnalysisMutation = useMutation({
-    mutationFn: async (formData: FormData) => {
-      const response = await fetch('/api/scans/analyze', {
-        method: 'POST',
-        body: formData,
-        credentials: 'include'
+    mutationFn: async (file: File) => {
+      const outcome = await submitScan({
+        image: file,
+        fileName: file.name,
+        scanType: 'skin-cancer',
       });
-      
-      if (!response.ok) {
-        throw new Error('Analysis failed');
+
+      if (outcome.kind === 'rejected') {
+        const { title, description } = describeRejection(outcome.status, outcome.body);
+        throw new Error(`${title}. ${description}`);
       }
-      
-      return response.json();
+
+      return outcome;
     },
-    onSuccess: (data) => {
-      setAnalysisResult(data.analysis);
+    onSuccess: (outcome) => {
+      // Nothing was analysed: held on the device, or no consent on record.
+      // Both must show no result panel and no risk level — the alternative is
+      // an empty findings card that reads as a clean bill of health.
+      if (outcome.kind === 'queued') {
+        setShowResults(false);
+        setAnalysisResult(null);
+        toast({
+          title: 'Saved on this device',
+          description:
+            'You are offline, so nothing has been analysed yet. This scan will upload automatically when you have a connection.',
+        });
+        return;
+      }
+
+      if (outcome.kind === 'not_analysed') {
+        const { title, description } = describeNotAnalysed(outcome.body);
+        setShowResults(false);
+        setAnalysisResult(null);
+        toast({ title, description });
+        return;
+      }
+
+      setAnalysisResult(outcome.body.analysis);
       setShowResults(true);
       toast({
         title: "Skin Analysis Complete",
-        description: `Risk level: ${data.analysis.malignancyRisk}. Check results for detailed recommendations.`,
+        description: `Risk level: ${outcome.body.analysis.malignancyRisk}. Check results for detailed recommendations.`,
       });
     },
     onError: (error: any) => {
@@ -118,10 +154,11 @@ export default function SkinCancerAnalyzer() {
         return;
       }
 
-      if (file.size > 50 * 1024 * 1024) {
+      // Matches the server's multer limit; a larger file would only be refused there.
+      if (file.size > 10 * 1024 * 1024) {
         toast({
           title: "File Too Large",
-          description: "Please select an image under 50MB.",
+          description: "Please select an image under 10MB.",
           variant: "destructive",
         });
         return;
@@ -143,12 +180,7 @@ export default function SkinCancerAnalyzer() {
       return;
     }
 
-    const formData = new FormData();
-    formData.append('image', selectedFile);
-    formData.append('scanType', 'skin-cancer');
-    formData.append('lesionData', JSON.stringify(lesionData));
-
-    skinAnalysisMutation.mutate(formData);
+    skinAnalysisMutation.mutate(selectedFile);
   };
 
   const handleLesionDataChange = (field: string, value: any) => {
@@ -181,7 +213,7 @@ export default function SkinCancerAnalyzer() {
       case 'low': return 'bg-blue-100 text-blue-900 border-blue-300';
       case 'medium': return 'bg-green-100 text-green-900 border-green-300';
       case 'high': return 'bg-red-100 text-red-900 border-red-300';
-      default: return 'bg-gray-100 text-gray-900 border-gray-300';
+      default: return 'bg-slate-100 dark:bg-slate-700 text-foreground border-slate-300 dark:border-slate-600';
     }
   };
 
@@ -190,7 +222,7 @@ export default function SkinCancerAnalyzer() {
       case 'routine': return 'bg-blue-100 text-blue-900';
       case 'expedited': return 'bg-yellow-100 text-yellow-900';
       case 'urgent': return 'bg-red-100 text-red-900';
-      default: return 'bg-gray-100 text-gray-900';
+      default: return 'bg-slate-100 dark:bg-slate-700 text-foreground';
     }
   };
 
@@ -225,7 +257,7 @@ export default function SkinCancerAnalyzer() {
 
             <TabsContent value="upload" className="space-y-4">
               <div className="space-y-4">
-                <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
+                <div className="border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-lg p-8 text-center">
                   {previewUrl ? (
                     <div className="space-y-4">
                       <img 
@@ -259,8 +291,8 @@ export default function SkinCancerAnalyzer() {
                     <div className="space-y-4">
                       <Camera className="w-16 h-16 text-gray-400 mx-auto" />
                       <div>
-                        <p className="text-lg font-medium text-gray-700">Upload Skin Lesion Image</p>
-                        <p className="text-sm text-gray-500">
+                        <p className="text-lg font-medium text-foreground">Upload Skin Lesion Image</p>
+                        <p className="text-sm text-muted-foreground">
                           High-quality, well-lit photos provide the best analysis results
                         </p>
                       </div>
@@ -457,7 +489,7 @@ export default function SkinCancerAnalyzer() {
 
       {/* Results Dialog */}
       <Dialog open={showResults} onOpenChange={setShowResults}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent aria-describedby={undefined} className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Target className="w-5 h-5" />
@@ -482,7 +514,11 @@ export default function SkinCancerAnalyzer() {
                 <Progress value={analysisResult.confidence} className="mt-2" />
               </div>
 
-              {/* ABCDE Analysis */}
+              {/* ABCDE Analysis. Rendered only when the backend actually supplies
+                  scores. The classifier does not measure ABCDE criteria, so the
+                  panel stays hidden rather than showing 0/2 across the board,
+                  which reads as a measured result of zero. */}
+              {analysisResult.abcdeScore && (
               <Card>
                 <CardHeader>
                   <CardTitle className="text-lg">ABCDE Dermatoscopy Analysis</CardTitle>
@@ -525,6 +561,7 @@ export default function SkinCancerAnalyzer() {
                   </div>
                 </CardContent>
               </Card>
+              )}
 
               {/* Clinical Recommendations */}
               <Card>
@@ -593,7 +630,7 @@ export default function SkinCancerAnalyzer() {
                   scanResult={{
                     hasCancer: analysisResult.malignancyRisk === 'high',
                     confidence: analysisResult.confidence || 0,
-                    riskLevel: analysisResult.malignancyRisk || 'low',
+                    triageLevel: analysisResult.malignancyRisk || 'low',
                     findings: analysisResult.dermatoscopeFindings || [],
                     recommendations: analysisResult.recommendations || [],
                     analysis: {

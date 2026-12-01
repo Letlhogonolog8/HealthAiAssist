@@ -1,5 +1,5 @@
-import { useState, useRef } from "react";
-import { useMutation } from '@tanstack/react-query';
+import { useState, useRef, useEffect } from "react";
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -8,49 +8,103 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { submitScan, describeRejection, describeNotAnalysed } from "@/lib/submit-scan";
 import { Upload, Brain, Eye, CheckCircle, AlertTriangle, FileText, Image, X } from "lucide-react";
 
 export default function AIScanSimulator({ userId }: { userId?: number }) {
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
   const [scanResult, setScanResult] = useState<any>(null);
-  const [scanType, setScanType] = useState<string>("mammography");
+  // No default modality: it is chosen once the server has said which exist.
+  const [scanType, setScanType] = useState<string>("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
-  const scanTypes = [
-    { id: "mammography", name: "Mammography", accuracy: "96%", color: "bg-pink-500" },
-    { id: "chest-xray", name: "Chest X-Ray", accuracy: "94%", color: "bg-blue-500" },
-    { id: "ct-scan", name: "CT Scan", accuracy: "92%", color: "bg-purple-500" },
-    { id: "mri", name: "MRI", accuracy: "98%", color: "bg-green-500" },
-    { id: "ultrasound", name: "Ultrasound", accuracy: "89%", color: "bg-orange-500" },
-  ];
+  /**
+   * The modalities this server can actually analyse, read from the server.
+   *
+   * The list used to be five hardcoded entries — mammography, chest X-ray, CT,
+   * MRI, ultrasound — each with an accuracy label that had never been measured.
+   * The labels were removed; the list was not. Only two of the five have a model
+   * behind them, so four of the five choices on offer produced a 503 the moment
+   * the user pressed analyse. Driving the options from /api/models/cards means
+   * disabling a model in MODEL_REGISTRY immediately stops the UI offering it,
+   * which is how multi-cancer-detection-system.tsx already works.
+   */
+  const { data: cards, isLoading: loadingModels } = useQuery<{
+    models: Array<{ scanType: string; enabled: boolean; disabledReason: string | null }>;
+  }>({
+    queryKey: ['/api/models/cards'],
+    queryFn: async () => {
+      const response = await fetch('/api/models/cards');
+      if (!response.ok) throw new Error('Could not load model capabilities');
+      return response.json();
+    },
+    staleTime: 60 * 60 * 1000,
+  });
+
+  const palette: Record<string, string> = {
+    lung: 'bg-blue-500',
+    skin: 'bg-orange-500',
+  };
+
+  const scanTypes = (cards?.models ?? [])
+    .filter((m) => m.enabled)
+    .map((m) => ({
+      id: m.scanType,
+      name: m.scanType.charAt(0).toUpperCase() + m.scanType.slice(1),
+      color: palette[m.scanType] ?? 'bg-slate-500',
+    }));
+
+  // Pick the first available modality once the server has answered. The
+  // dependency is the id rather than the array, which is rebuilt on every render
+  // and would re-run this effect each time.
+  const firstAvailable = scanTypes[0]?.id;
+  useEffect(() => {
+    if (!scanType && firstAvailable) setScanType(firstAvailable);
+  }, [scanType, firstAvailable]);
 
   // Image upload mutation
   const uploadMutation = useMutation({
     mutationFn: async ({ file, scanType }: { file: File; scanType: string }) => {
-      const formData = new FormData();
-      formData.append('image', file);
-      formData.append('scanType', scanType);
-      if (userId !== undefined) {
-        formData.append('patientId', userId.toString());
-      }
-
-      const response = await fetch('/api/scan/upload', {
-        method: 'POST',
-        body: formData,
+      const outcome = await submitScan({
+        image: file,
+        fileName: file.name,
+        scanType,
+        patientId: userId,
       });
 
-      if (!response.ok) {
-        throw new Error('Failed to upload and analyze image');
+      if (outcome.kind === 'rejected') {
+        const { title, description } = describeRejection(outcome.status, outcome.body);
+        throw new Error(`${title}. ${description}`);
       }
 
-      return response.json();
+      return outcome;
     },
-    onSuccess: (data) => {
-      setScanResult(data.analysis);
+    onSuccess: (outcome) => {
+      // `setScanResult(data.analysis)` ran unguarded here, so a 200 carrying no
+      // analysis set the result to undefined and then announced "AI analysis
+      // completed successfully" — the reassurance being wrong is the whole
+      // reason this path is handled separately.
+      if (outcome.kind === 'queued' || outcome.kind === 'not_analysed') {
+        setScanResult(null);
+        setIsScanning(false);
+        setScanProgress(0);
+        toast(
+          outcome.kind === 'queued'
+            ? {
+                title: 'Saved on this device',
+                description:
+                  'You are offline, so nothing has been analysed yet. This scan will upload automatically when you have a connection.',
+              }
+            : describeNotAnalysed(outcome.body)
+        );
+        return;
+      }
+
+      setScanResult(outcome.body.analysis);
       setIsScanning(false);
       setScanProgress(100);
       toast({
@@ -170,7 +224,13 @@ export default function AIScanSimulator({ userId }: { userId?: number }) {
           {/* Scan Type Selection */}
           <div className="space-y-3">
             <Label className="text-white font-medium">Select Scan Type</Label>
-            <Select value={scanType} onValueChange={setScanType}>
+            {!loadingModels && scanTypes.length === 0 && (
+              <p className="text-sm text-amber-300">
+                No imaging model is currently available. Uploads are queued for
+                manual review.
+              </p>
+            )}
+            <Select value={scanType} onValueChange={setScanType} disabled={scanTypes.length === 0}>
               <SelectTrigger className="bg-slate-700 border-slate-600 text-white">
                 <SelectValue />
               </SelectTrigger>
@@ -180,7 +240,6 @@ export default function AIScanSimulator({ userId }: { userId?: number }) {
                     <div className="flex items-center space-x-2">
                       <div className={`w-3 h-3 rounded-full ${type.color}`}></div>
                       <span>{type.name}</span>
-                      <span className="text-slate-400 text-sm">({type.accuracy})</span>
                     </div>
                   </SelectItem>
                 ))}
@@ -199,8 +258,12 @@ export default function AIScanSimulator({ userId }: { userId?: number }) {
               >
                 <Upload className="w-12 h-12 text-slate-400 mx-auto mb-4" />
                 <p className="text-white font-medium mb-2">Click to upload medical image</p>
+                {/* Kept in step with the server allowlist in server/routes.ts.
+                    This read "Supports DICOM, JPG, PNG" — the pipeline has never
+                    accepted DICOM, so the one format a radiology department
+                    would actually have was the one that would be rejected. */}
                 <p className="text-slate-400 text-sm mb-4">
-                  Supports DICOM, JPG, PNG formats up to 10MB
+                  JPEG, PNG, TIFF, WebP or AVIF, up to 10 MB
                 </p>
                 <Button
                   type="button"

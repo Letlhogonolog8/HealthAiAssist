@@ -1,36 +1,241 @@
+# Render blueprint.
+#
+# Kept in step with what the server actually demands at boot. Production now
+# refuses to start on a misconfiguration rather than warning about it, so a
+# missing variable here is a failed deploy rather than an instance quietly
+# serving patients without transport or at-rest encryption.
+#
+# `sync: false` means "prompt me for this value, do not store it in the repo".
+# Every secret uses it. Nothing sensitive belongs in this file.
+
 services:
   - type: web
     name: healthai-assistant
-    env: node
+    runtime: node
     plan: starter
-    buildCommand: npm install && npm run build
+
+    # --legacy-peer-deps matches CI and the Railway build. This dependency tree
+    # does not resolve under a plain `npm install` on every npm version, and the
+    # failure is a confusing peer-dependency wall rather than a clear error.
+    # The weights are fetched here as well as on the inference service. Model
+    # governance runs in THIS process and fingerprints the artifact on its own
+    # disk before letting a modality serve (server/model-fingerprint.ts); with
+    # no copy here every modality reads 'unknown' and every scan is refused.
+    # fetch-models.sh verifies each file's full SHA-256, so both services hold
+    # byte-identical copies of the measured artifact or the build fails.
+    buildCommand: npm install --legacy-peer-deps && npm run build && bash scripts/fetch-models.sh
     startCommand: npm start
+
+    healthCheckPath: /api/ready
+
     envVars:
       - key: NODE_ENV
         value: production
-      - key: DATABASE_URL
-        fromDatabase:
-          name: healthai-db
-          property: connectionString
+
+      # --- Hard requirements: the server exits 1 without these ---------------
+
+      # Patient data must not travel over plaintext HTTP. Render terminates TLS
+      # at its edge and forwards x-forwarded-proto, so the in-process redirect
+      # works correctly here.
+      - key: HTTPS_ONLY
+        value: "true"
+
+      # Signs session cookies. Must be at least 64 characters.
+      #
+      # Deliberately NOT `generateValue: true`: Render's generated value is
+      # shorter than the minimum this application enforces, so the deploy would
+      # fail at boot with a message about SESSION_SECRET rather than about the
+      # blueprint. Generate one and paste it:
+      #   npm run secrets
       - key: SESSION_SECRET
-        generateValue: true
+        sync: false
+
+      # At-rest encryption for clinical free text. Format is "<id>:<64 hex>",
+      # comma-separated for multiple keys. The id is not decoration — it is
+      # written into every ciphertext so the key can be rotated later.
+      #   npm run secrets
+      #
+      # Paste the SAME value already in your .env. The Supabase database holds
+      # rows encrypted under it; a newly generated key makes every one of them
+      # permanently unreadable.
+      - key: ENCRYPTION_KEYS
+        sync: false
+      - key: ENCRYPTION_ACTIVE_KEY_ID
+        value: k1
+
+      # Read-only token for the PRIVATE models repository, used at build time
+      # by scripts/fetch-models.sh. A fine-grained token scoped to that one
+      # repository with Contents: Read-only. See docs/DEPLOY_RENDER.md.
+      - key: MODELS_GITHUB_TOKEN
+        sync: false
+
+      # --- Access control: deliberately OFF at first deploy ----------------
+      #
+      # Both are switched on by changing these values, not by deleting them,
+      # so the decision stays visible here.
+      #
+      # MFA_ENFORCE: on 2026-11-30 production had three staff accounts (admin,
+      # doctor, radiologist) and NONE enrolled in MFA. Enforcing now locks all
+      # three out, including the admin who would have to fix it. Sequence:
+      # deploy, each staff account enrols, confirm with the query in
+      # migrations/mfa.sql, then set true.
+      - key: MFA_ENFORCE
+        value: "false"
+      # CARE_RELATIONSHIP_ENFORCE: shadow mode logged 30 would-be blocks, all
+      # from the real radiologist account opening scan explanations, with zero
+      # explicit care relationships. The derivation does not yet cover a
+      # radiologist reviewing the reading queue, so enforcing now stops the
+      # radiologist's core work. Fix the derivation, re-read
+      # CARE_RELATIONSHIP_WOULD_BLOCK in audit_events, then set true.
+      - key: CARE_RELATIONSHIP_ENFORCE
+        value: "false"
+
+      # --- Database ---------------------------------------------------------
+
+      # Supabase, not a Render database. The `databases:` block that used to sit
+      # at the bottom of this file provisioned a second Postgres instance that
+      # nothing connected to: DATABASE_URL in .env points at Supabase, so Render
+      # would have billed for an empty database while the application talked to
+      # a different one.
+      - key: DATABASE_URL
+        sync: false
+
+      # --- Application ------------------------------------------------------
+
+      # The absolute base URL patients visit. Used to build the "sign in to
+      # view" link in notification emails, which is a relative path and
+      # therefore useless in an inbox without this.
+      - key: PUBLIC_APP_URL
+        sync: false
+
+      # --- Integrations, all optional ---------------------------------------
+      #
+      # Every one of these is reported on /api/ready when absent. The
+      # application says what it cannot do rather than pretending.
+
       - key: OPENAI_API_KEY
         sync: false
       - key: OPENAI_MODEL
         value: gpt-4o-mini
+
+      # Email delivery. Requires a domain authenticated in SendGrid: mail sent
+      # from an address on a domain you do not control DNS for fails DMARC at
+      # the receiving end and is rejected or spam-foldered, whatever SendGrid
+      # says about it.
+      - key: SENDGRID_API_KEY
+        sync: false
+      - key: NOTIFICATION_FROM_EMAIL
+        sync: false
+
       - key: TWILIO_ACCOUNT_SID
         sync: false
       - key: TWILIO_AUTH_TOKEN
         sync: false
       - key: TWILIO_PHONE_NUMBER
         sync: false
+      # A number or an alphanumeric sender id. Falls back to
+      # TWILIO_PHONE_NUMBER when unset.
+      - key: TWILIO_SMS_NUMBER
+        sync: false
+
       - key: GOOGLE_CALENDAR_CREDENTIALS
         sync: false
       - key: GOOGLE_CALENDAR_ID
         sync: false
 
-databases:
-  - name: healthai-db
-    databaseName: healthai_production
-    user: healthai_user
-    plan: starter
+      # Durable storage for scan images. A hard requirement: the server exits 1
+      # on a production start without one, because the fallback writes patient
+      # imaging to the container filesystem, which on Render does not survive a
+      # redeploy. Configure ONE of the two blocks below, leave the other blank,
+      # then run `npm run verify:scan-storage` locally against the same values.
+      # ALLOW_EPHEMERAL_SCAN_STORAGE=true only if you accept losing the images.
+
+      # Supabase Storage — the chosen store (2026-11-30). A PRIVATE bucket in
+      # the same project as DATABASE_URL. The key must be the service-role or
+      # secret key: the public anon key is refused, because with it deletion
+      # silently does nothing and erasure would report scans removed that are
+      # not. Server-only; never exposed to the browser.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_SCAN_BUCKET
+        sync: false
+
+      # Google Cloud Storage — the alternative; leave blank when using Supabase.
+      - key: GOOGLE_CLOUD_SCAN_BUCKET
+        sync: false
+      - key: GOOGLE_CLOUD_PROJECT_ID
+        sync: false
+      - key: GOOGLE_CLOUD_CLIENT_EMAIL
+        sync: false
+      - key: GOOGLE_CLOUD_PRIVATE_KEY
+        sync: false
+
+      # Where the resident-model inference service is listening.
+      #
+      # Without it, every scan spawns a Python process that imports TensorFlow
+      # and loads a ~90 MB model from disk: 8-14 s per scan, and one process per
+      # concurrent request with no ceiling. With it, a scan is an HTTP call to
+      # a process that already holds both models — roughly 500 ms, behind a
+      # bounded queue.
+      #
+      # Points at the private service defined below.
+      - key: INFERENCE_URL
+        fromService:
+          type: pserv
+          name: healthai-inference
+          property: hostport
+
+  # The models, held in memory, on their own instance.
+  #
+  # A private service rather than a second web service: nothing outside the
+  # cluster should be able to submit an image for classification, and this has
+  # no authentication of its own by design — it is reached only by the web
+  # service, which has already authorised the request and checked consent.
+  #
+  # Sized for memory, not CPU. Two resident ResNet50V2 models plus TensorFlow is
+  # roughly 1.5 GB before any request arrives, and inference is serialised
+  # behind a lock, so a larger plan buys headroom rather than throughput. Scale
+  # this out only after measuring queue depth at /healthz.
+  - type: pserv
+    name: healthai-inference
+    runtime: python
+    plan: standard
+    # Three steps, in this order:
+    #   1. fetch the weights and verify each SHA-256 (fails the build on a
+    #      mismatch, so an unmeasured model never comes up);
+    #   2. the model stack, pinned in requirements.txt;
+    #   3. the service stack, in a SEPARATE pip call. One combined install
+    #      cannot resolve: TensorFlow 2.13 caps typing-extensions below what
+    #      pydantic 2 needs. Step 3 prints a dependency warning; it is expected
+    #      and the build exits 0.
+    # Verified 2026-11-30 in a python:3.11 replica of exactly this: all three
+    # models load with their recorded fingerprints, outputs match the
+    # measurement stack to within 4e-7, inference pytest 388 passed.
+    buildCommand: bash scripts/fetch-models.sh && pip install -r requirements.txt && pip install -r inference/requirements.txt
+    startCommand: uvicorn inference.server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      # Pinned. TensorFlow 2.13 supports up to Python 3.11; unpinned, Render's
+      # default Python and the newest TensorFlow (2.21, Keras 3) cannot load
+      # these .h5 files at all.
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+
+      # Weights land at the default paths under dataset/, which is where the
+      # services look when no *_MODEL_PATH is set. Deliberately NOT prompted
+      # for: a path variable left blank in the dashboard is read by Python as
+      # an empty path, not as unset, and the model then fails to load.
+      - key: MODELS_GITHUB_TOKEN
+        sync: false
+
+      # The key behind de-identified DICOM UID remapping
+      # (inference/uid_remap.py). Generate once with `npm run secrets` and
+      # NEVER change it afterwards: a new salt breaks the link between
+      # de-identified studies already stored. Production had no imaging rows on
+      # 2026-11-30, so the first value is free to choose.
+      - key: DICOM_UID_SALT
+        sync: false
+      - key: INFERENCE_MAX_QUEUE_DEPTH
+        value: "16"

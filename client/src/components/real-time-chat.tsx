@@ -253,19 +253,16 @@ export default function RealTimeChat({ currentUser, chatWith, onClose }: RealTim
         }
       );
       
-      // Send via WebSocket for real-time delivery
-      if (isConnected && sendWSMessage && selectedParticipant) {
-        sendWSMessage({
-          type: 'new_message',
-          data: newMessage,
-          targetUserId: selectedParticipant.id
-        });
-      }
-      
-      // Send notification to recipient
-      if (selectedParticipant) {
-        sendNotification(selectedParticipant.id, newMessage);
-      }
+      // Delivery and notification are handled by POST /api/chat/send itself.
+      //
+      // The client used to do both jobs after the message was stored: relay a
+      // copy to the recipient over its own socket, and POST /api/chat/notify to
+      // raise their notification. Neither was trustworthy — the relay let a
+      // client address a message to anyone with any sender attached, and the
+      // notify endpoint required no authentication at all — and both were
+      // redundant, because the server knows the sender and the recipient the
+      // moment it writes the row. It pushes to the recipient's socket and writes
+      // the notification there.
     },
 
 
@@ -408,25 +405,6 @@ export default function RealTimeChat({ currentUser, chatWith, onClose }: RealTim
     }
   };
   
-  // Send notification to recipient
-  const sendNotification = async (recipientId: number, message: any) => {
-    try {
-      await fetch('/api/chat/notify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          recipientId,
-          senderId: currentUser.id,
-          senderName: currentUser.name,
-          message: message.message,
-          timestamp: message.timestamp
-        })
-      });
-    } catch (error) {
-      console.error('Failed to send notification:', error);
-    }
-  };
 
   // Handle voice call with Twilio (simplified)
   const handleVoiceCall = async () => {
@@ -593,7 +571,7 @@ export default function RealTimeChat({ currentUser, chatWith, onClose }: RealTim
                         </AvatarFallback>
                       </Avatar>
                       <div className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-slate-800 ${
-                        participant.isOnline ? 'bg-green-400' : 'bg-gray-500'
+                        participant.isOnline ? 'bg-green-400' : 'bg-slate-50 dark:bg-slate-8000'
                       }`}></div>
                     </div>
                     
@@ -661,19 +639,34 @@ export default function RealTimeChat({ currentUser, chatWith, onClose }: RealTim
                           e.preventDefault();
                           e.stopPropagation();
                           try {
+                            /*
+                              /api/voice/hangup is not a route this server
+                              registers — only /api/voice/token and
+                              /api/voice/call exist — so this request 404'd and
+                              execution fell straight through to the "Call Ended"
+                              toast below. The call itself was never terminated
+                              at Twilio: it stayed connected and kept billing,
+                              while the interface reported it as disconnected.
+
+                              Ending a call server-side needs an endpoint that
+                              looks the SID up, checks the caller is party to it,
+                              and asks Twilio to complete it. That endpoint does
+                              not exist yet, so the button no longer claims to
+                              have done it.
+                            */
                             if (currentCallSid) {
-                              await fetch('/api/voice/hangup', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                credentials: 'include',
-                                body: JSON.stringify({ callSid: currentCallSid })
-                              });
+                              console.warn(
+                                'No server endpoint exists to end a Twilio call; ' +
+                                  'the call may still be connected.'
+                              );
                             }
                             setIsCallActive(false);
                             setCurrentCallSid(null);
                             toast({
-                              title: "Call Ended",
-                              description: "Call has been disconnected",
+                              title: "Call closed here",
+                              description: currentCallSid
+                                ? "This window has stopped showing the call. Hang up on your phone to end it."
+                                : "Call has been disconnected",
                             });
                           } catch (error) {
                             console.error('Hangup error:', error);

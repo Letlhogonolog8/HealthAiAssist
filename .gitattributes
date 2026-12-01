@@ -1,0 +1,6 @@
+# Files executed or parsed on Linux (Render, CI) must keep LF line endings
+# regardless of the committer's core.autocrlf. A carriage return in
+# fetch-models.sh breaks bash, and one in models.manifest would land inside
+# every expected SHA-256, so every model download would be refused.
+*.sh                       text eol=lf
+inference/models.manifest  text eol=lf

@@ -24,37 +24,34 @@ import {
   AlertCircle, CheckCircle2, Clock, MoreVertical, BarChart3, Minimize2, Maximize2, Minus
 } from 'lucide-react';
 
+/**
+ * What /api/patient/profile/:id actually returns.
+ *
+ * Everything is nullable because the database genuinely may not hold it. This
+ * interface used to promise non-null allergies, conditions, medications, blood
+ * pressure and a four-part health score; the server met that promise by making
+ * the values up, identically for every patient. It now returns null for what it
+ * does not know, and any renderer must handle that rather than assume a value.
+ */
 interface PatientData {
   id: number;
   personalInfo: {
     name: string;
-    age: number;
-    gender: string;
-    bloodType: string;
-    phone: string;
-    email: string;
-    address: string;
-    emergencyContact: string;
+    age: number | null;
+    gender: string | null;
+    bloodType: string | null;
+    phone: string | null;
+    email: string | null;
+    address: string | null;
+    emergencyContact: string | null;
   };
-  medicalHistory: {
-    allergies: string[];
-    conditions: string[];
-    medications: string[];
-  };
-  vitals: {
-    bloodPressure: string;
-    heartRate: number;
-    temperature: number;
-    weight: number;
-    bmi: number;
-    lastUpdated: string;
-  };
-  healthScore: {
-    overall: number;
-    cardiovascular: number;
-    respiratory: number;
-    metabolic: number;
-  };
+  /** Null: this platform does not record a medical history. */
+  medicalHistory: null;
+  /** Null: this platform does not record vitals. */
+  vitals: null;
+  /** Null: no health score is computed. */
+  healthScore: null;
+  unavailable?: Record<string, string>;
 }
 
 export default function PatientPortalFinal({ user }: { user: any }) {
@@ -217,7 +214,7 @@ export default function PatientPortalFinal({ user }: { user: any }) {
       case 'scheduled': return 'bg-blue-100 text-blue-800 border-blue-300';
       case 'completed': return 'bg-green-100 text-green-800 border-green-300';
       case 'cancelled': return 'bg-red-100 text-red-800 border-red-300';
-      default: return 'bg-gray-100 text-gray-800 border-gray-300';
+      default: return 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-600';
     }
   };
 
@@ -227,51 +224,77 @@ export default function PatientPortalFinal({ user }: { user: any }) {
     return 'text-red-700';
   };
 
+  /**
+   * Names the scan without inventing how it was acquired.
+   *
+   * This mapped 'lung' to "Pulmonary MRI / Magnetic Resonance Imaging". The lung
+   * model accepts chest X-ray and CT — it has never seen an MRI, and the model
+   * card says so. Telling a patient their chest X-ray was a Pulmonary MRI is a
+   * claim about their medical record, invented in a lookup table.
+   *
+   * `modality` now says what the classifier accepts, which is a fact about the
+   * model, rather than asserting which machine produced the image.
+   */
   const getScanTypeDisplay = (scanType: string) => {
-    const type = scanType.toLowerCase();
-    if (type.includes('breast')) return { name: 'Mammography', modality: 'Digital Mammogram', icon: '🔬' };
-    if (type.includes('lung')) return { name: 'Pulmonary MRI', modality: 'Magnetic Resonance Imaging', icon: '🫁' };
-    if (type.includes('skin')) return { name: 'Dermatoscopy', modality: 'Digital Dermoscopy', icon: '🔍' };
-    if (type.includes('colon')) return { name: 'Colonoscopy', modality: 'Endoscopic Imaging', icon: '🩺' };
-    if (type.includes('prostate')) return { name: 'Prostate MRI', modality: 'Multiparametric MRI', icon: '⚕️' };
-    return { name: scanType, modality: 'Medical Imaging', icon: '🏥' };
+    const type = (scanType || '').toLowerCase();
+    if (type.includes('lung')) return { name: 'Chest imaging', modality: 'Chest X-ray or CT', icon: '🫁' };
+    if (type.includes('skin')) return { name: 'Skin lesion', modality: 'Dermoscopy or clinical photograph', icon: '🔍' };
+    return { name: scanType || 'Scan', modality: 'Medical imaging', icon: '🏥' };
   };
 
+  /**
+   * The patient's own scan cards.
+   *
+   * Two things were invented here and one was recomputed wrongly.
+   *
+   * `confidence` read `scan.aiConfidence || '85%'`, so a scan that had never
+   * recorded a confidence — one queued for manual review, or written before the
+   * column existed — was shown to the patient as 85% confident. The same literal
+   * was parsed into the risk calculation below it, so the fabricated figure also
+   * decided which band the card was painted.
+   *
+   * `triageLevel` was then derived in the browser by searching the result text for
+   * "abnormal", "suspicious", "malignant" or "cancer" and comparing that
+   * confidence against 80. The server records `triage_level` on the row — the band
+   * the model actually assigned, which is what the clinician sees — so the
+   * patient's card and the clinician's queue could disagree about the same scan
+   * purely because of how the finding was worded.
+   *
+   * Everything below now comes from the row.
+   */
   const processedScans = useMemo(() => {
-    if (scanResults && Array.isArray(scanResults) && scanResults.length > 0) {
-      return scanResults.map(scan => {
-        const scanDisplay = getScanTypeDisplay(scan.scanType || 'Medical Scan');
-        const result = scan.result || 'Analysis completed';
-        const confidence = parseInt((scan.aiConfidence || '85%').replace('%', ''));
-        
-        // Determine risk level based on result content and confidence
-        let riskLevel = 'low';
-        if (result.toLowerCase().includes('abnormal') || 
-            result.toLowerCase().includes('suspicious') ||
-            result.toLowerCase().includes('malignant') ||
-            result.toLowerCase().includes('cancer')) {
-          riskLevel = confidence > 80 ? 'high' : 'medium';
-        } else if (result.toLowerCase().includes('atypical') ||
-                   result.toLowerCase().includes('uncertain') ||
-                   confidence < 70) {
-          riskLevel = 'medium';
-        }
-        
-        return {
-          id: scan.id,
-          type: scanDisplay.name,
-          modality: scanDisplay.modality,
-          icon: scanDisplay.icon,
-          result: result,
-          confidence: scan.aiConfidence || '85%',
-          date: scan.createdAt || new Date().toISOString(),
-          status: scan.result === 'Processing' ? 'pending' : 'completed',
-          riskLevel: riskLevel
-        };
-      });
-    }
-    // No mock scans when none are returned
-    return [];
+    if (!Array.isArray(scanResults)) return [];
+
+    return scanResults.map(scan => {
+      const scanDisplay = getScanTypeDisplay(scan.scanType || 'Medical Scan');
+      /*
+        A scan that has not been read carries no finding.
+
+        `triage_level` defaults to 'low' and `ai_confidence` to '0%' in the schema,
+        so a scan still in the queue arrived here as LOW risk with 0% confidence
+        and the card rendered both — telling the patient their unread scan was
+        low risk. Those columns are only meaningful once something has written
+        them, so they are withheld until the scan is complete.
+      */
+      const complete = scan.status === 'completed';
+
+      return {
+        id: scan.id,
+        type: scanDisplay.name,
+        modality: scanDisplay.modality,
+        icon: scanDisplay.icon,
+        // Null rather than "Analysis completed" — a scan still being read has no
+        // result, and saying it completed is the opposite of true.
+        result: complete ? scan.result ?? null : null,
+        confidence: complete ? scan.aiConfidence || null : null,
+        date: scan.createdAt ?? null,
+        status: scan.status ?? 'pending',
+        // The band the model assigned, as stored. Not re-derived from prose.
+        triageLevel: complete ? scan.triageLevel ?? null : null,
+        predictedPositive: complete ? scan.predictedPositive ?? null : null,
+        modelVersion: scan.modelVersion ?? null,
+      };
+    });
   }, [scanResults]);
 
   const downloadScan = useCallback(async (scan: any) => {
@@ -411,16 +434,28 @@ export default function PatientPortalFinal({ user }: { user: any }) {
                     <Card className="bg-gradient-to-br from-yellow-600 to-yellow-700 border-yellow-500">
                       <CardContent className="p-5 text-center">
                         <div className="text-3xl font-bold text-white mb-1">
-                          {processedScans.filter(s => s.status === 'pending').length}
+                          {/* Was `status === 'pending'`, which counts only scans
+                              literally in that state. A scan no model could read
+                              is 'pending_manual_review' and was excluded, so the
+                              tile said 1 while four scans were unread. */}
+                          {processedScans.filter(s => s.status !== 'completed').length}
                         </div>
-                        <div className="text-sm text-yellow-100 font-medium">In Processing</div>
-                        <div className="text-xs text-yellow-200 mt-1">AI Analysis Active</div>
+                        <div className="text-sm text-yellow-100 font-medium">Awaiting a clinician</div>
+                        <div className="text-xs text-yellow-200 mt-1">Not yet read</div>
                       </CardContent>
                     </Card>
                     <Card className="bg-gradient-to-br from-blue-700 to-blue-800 border-blue-600">
                       <CardContent className="p-5 text-center">
                         <div className="text-3xl font-bold text-white mb-1">
-                          {processedScans.filter(s => new Date(s.date) > new Date(Date.now() - 30*24*60*60*1000)).length}
+                          {/* A scan with no date parsed as Invalid Date, and every
+                              comparison against it is false — so undated scans
+                              silently vanished from this count rather than being
+                              excluded deliberately. */}
+                          {processedScans.filter(s => {
+                            if (!s.date) return false;
+                            const when = new Date(s.date).getTime();
+                            return !Number.isNaN(when) && when > Date.now() - 30 * 24 * 60 * 60 * 1000;
+                          }).length}
                         </div>
                         <div className="text-sm text-blue-100 font-medium">Recent Studies</div>
                         <div className="text-xs text-blue-200 mt-1">Last 30 Days</div>
@@ -443,10 +478,10 @@ export default function PatientPortalFinal({ user }: { user: any }) {
                               <div className="w-16 h-2 bg-slate-600 rounded-full overflow-hidden">
                                 <div 
                                   className="h-full bg-green-500 rounded-full transition-all duration-300" 
-                                  style={{width: `${processedScans.length > 0 ? (processedScans.filter(s => s.riskLevel === 'low').length / processedScans.length) * 100 : 0}%`}}
+                                  style={{width: `${processedScans.length > 0 ? (processedScans.filter(s => s.triageLevel === 'low').length / processedScans.length) * 100 : 0}%`}}
                                 ></div>
                               </div>
-                              <span className="text-xs text-green-400 font-medium">{processedScans.filter(s => s.riskLevel === 'low').length}</span>
+                              <span className="text-xs text-green-400 font-medium">{processedScans.filter(s => s.triageLevel === 'low').length}</span>
                             </div>
                           </div>
                           <div className="flex justify-between items-center">
@@ -455,10 +490,10 @@ export default function PatientPortalFinal({ user }: { user: any }) {
                               <div className="w-16 h-2 bg-slate-600 rounded-full overflow-hidden">
                                 <div 
                                   className="h-full bg-yellow-500 rounded-full transition-all duration-300" 
-                                  style={{width: `${processedScans.length > 0 ? (processedScans.filter(s => s.riskLevel === 'medium').length / processedScans.length) * 100 : 0}%`}}
+                                  style={{width: `${processedScans.length > 0 ? (processedScans.filter(s => s.triageLevel === 'medium').length / processedScans.length) * 100 : 0}%`}}
                                 ></div>
                               </div>
-                              <span className="text-xs text-yellow-400 font-medium">{processedScans.filter(s => s.riskLevel === 'medium').length}</span>
+                              <span className="text-xs text-yellow-400 font-medium">{processedScans.filter(s => s.triageLevel === 'medium').length}</span>
                             </div>
                           </div>
                           <div className="flex justify-between items-center">
@@ -467,10 +502,10 @@ export default function PatientPortalFinal({ user }: { user: any }) {
                               <div className="w-16 h-2 bg-slate-600 rounded-full overflow-hidden">
                                 <div 
                                   className="h-full bg-red-500 rounded-full transition-all duration-300" 
-                                  style={{width: `${processedScans.length > 0 ? (processedScans.filter(s => s.riskLevel === 'high').length / processedScans.length) * 100 : 0}%`}}
+                                  style={{width: `${processedScans.length > 0 ? (processedScans.filter(s => s.triageLevel === 'high').length / processedScans.length) * 100 : 0}%`}}
                                 ></div>
                               </div>
-                              <span className="text-xs text-red-400 font-medium">{processedScans.filter(s => s.riskLevel === 'high').length}</span>
+                              <span className="text-xs text-red-400 font-medium">{processedScans.filter(s => s.triageLevel === 'high').length}</span>
                             </div>
                           </div>
                         </div>
@@ -480,23 +515,46 @@ export default function PatientPortalFinal({ user }: { user: any }) {
                     <Card className="bg-slate-700 border-slate-600">
                       <CardContent className="p-4">
                         <div className="flex items-center justify-between mb-2">
-                          <span className="text-slate-300 text-sm font-medium">AI Performance</span>
+                          <span className="text-slate-300 text-sm font-medium">Your Scans</span>
                           <Brain className="w-4 h-4 text-slate-400" />
                         </div>
+                        {/*
+                          This card was headed "AI Performance" and carried three
+                          figures, none of which described this platform:
+
+                            Avg Confidence   averaged scan.confidence, which fell
+                                             back to the literal '85%' per scan,
+                                             and to a literal 91% when the patient
+                                             had no scans at all
+                            Processing Speed the string "2.3s avg"
+                            Model Accuracy   the string "94.2%"
+
+                          The last one is a clinical performance claim shown to a
+                          patient. Measured accuracy for these models needs
+                          confirmed outcomes and is published, with its
+                          denominators and confidence intervals, on the model
+                          cards at /api/models/cards. It is not something a
+                          patient dashboard should assert in passing, so the card
+                          now counts the patient's own scans instead.
+                        */}
                         <div className="space-y-2">
                           <div className="flex justify-between">
-                            <span className="text-xs text-slate-400">Avg Confidence</span>
+                            <span className="text-xs text-slate-400">Scans on file</span>
                             <span className="text-sm text-blue-400 font-medium">
-                              {processedScans.length > 0 ? Math.round(processedScans.reduce((acc, scan) => acc + parseInt(scan.confidence.replace('%', '')), 0) / processedScans.length) : 91}%
+                              {processedScans.length}
                             </span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-xs text-slate-400">Processing Speed</span>
-                            <span className="text-sm text-green-400 font-medium">2.3s avg</span>
+                            <span className="text-xs text-slate-400">Awaiting a clinician</span>
+                            <span className="text-sm text-orange-400 font-medium">
+                              {processedScans.filter((s: any) => s.status !== 'completed').length}
+                            </span>
                           </div>
-                          <div className="flex justify-between">
-                            <span className="text-xs text-slate-400">Model Accuracy</span>
-                            <span className="text-sm text-purple-400 font-medium">94.2%</span>
+                          <div className="flex justify-between items-start gap-2">
+                            <span className="text-xs text-slate-400">Model performance</span>
+                            <span className="text-xs text-slate-400 text-right max-w-[55%]">
+                              Published on the model cards, with its measurement set.
+                            </span>
                           </div>
                         </div>
                       </CardContent>
@@ -532,35 +590,38 @@ export default function PatientPortalFinal({ user }: { user: any }) {
                 </div>
               ) : processedScans.length > 0 ? (
                 <ImagingResultsManager
-                  results={processedScans.map((scan: any) => {
-                    const confidence = parseInt(scan.confidence.replace('%', ''));
-                    const result = scan.result.toLowerCase();
-                    
-                    // Recalculate risk level to ensure consistency
-                    let riskLevel: 'low' | 'medium' | 'high' = 'low';
-                    if (result.includes('abnormal') || 
-                        result.includes('suspicious') ||
-                        result.includes('malignant') ||
-                        result.includes('cancer')) {
-                      riskLevel = confidence > 80 ? 'high' : 'medium';
-                    } else if (result.includes('atypical') ||
-                               result.includes('uncertain') ||
-                               confidence < 70) {
-                      riskLevel = 'medium';
-                    }
-                    
-                    return {
-                      id: scan.id.toString(),
-                      patientName: user?.fullName || 'Patient',
-                      scanType: scan.type,
-                      analysisDate: scan.date,
-                      confidence: confidence,
-                      riskLevel: riskLevel,
-                      primaryFinding: scan.result,
-                      hasCancer: riskLevel === 'high',
-                      imageUrl: scan.imageUrl
-                    };
-                  })}
+                  results={processedScans.map((scan: any) => ({
+                    id: scan.id.toString(),
+                    patientName: user?.fullName || 'Patient',
+                    scanType: scan.type,
+                    analysisDate: scan.date,
+                    /*
+                      Straight from the row.
+
+                      This block re-derived `triageLevel` in the browser by
+                      searching the result text for "abnormal", "suspicious",
+                      "malignant" or "cancer" and comparing a confidence — which
+                      itself defaulted to a literal 85% — against 80. The comment
+                      above it read "Recalculate risk level to ensure
+                      consistency", and it did the opposite: the server stores the
+                      band the model assigned, so recomputing it here is how the
+                      patient's card and the clinician's queue came to disagree
+                      about the same scan.
+
+                      `hasCancer: triageLevel === 'high'` was the sharpest edge of
+                      it — a cancer determination made in a browser, from a
+                      substring match, on a number the server had not supplied.
+                      The row records `predictedPositive` for exactly this, and a
+                      scan with no prediction is not a negative.
+                    */
+                    confidence: scan.confidence
+                      ? parseInt(String(scan.confidence).replace('%', ''), 10)
+                      : null,
+                    triageLevel: scan.triageLevel,
+                    primaryFinding: scan.result,
+                    hasCancer: scan.predictedPositive ?? null,
+                    imageUrl: scan.imageUrl
+                  }))}
                   onViewResult={(result) => {
                     const scan = processedScans.find(s => s.id.toString() === result.id);
                     if (scan) viewScanDetails(scan);

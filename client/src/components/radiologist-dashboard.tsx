@@ -1,4 +1,6 @@
 import { useState } from "react";
+import OutcomeReviewPanel from "./outcome-review-panel";
+import ScanExplanation from "./scan-explanation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -14,15 +16,32 @@ import {
   TrendingUp, Scan, Activity, Star, Timer, Image, RefreshCw, AlertTriangle
 } from "lucide-react";
 
+/**
+ * Matches what /api/radiologist/stats returns.
+ *
+ * `accuracyRate` is gone. The server returned the literal 96, and this file
+ * rendered it four times — as "96% accuracy" under the review-time tile, as a
+ * "Detection Confidence" progress bar filled to 96, and as an "Accuracy Rate"
+ * row in Performance Metrics. Nothing measured it. Accuracy needs confirmed
+ * outcomes, which live in `scan_outcomes` and are reported by
+ * /api/models/performance with a denominator and a confidence interval; a
+ * screening dashboard printing a bare 96% is exactly the claim this platform
+ * exists to avoid making.
+ *
+ * `avgReviewTime` (the literal 3.2) and `workloadHours` (todayScans * 0.2) are
+ * replaced by a measured median and the count it was computed from.
+ */
 interface RadiologyStats {
   pendingReviews: number;
   completedToday: number;
-  aiConfidence: number;
-  avgReviewTime: number;
   totalScansReviewed: number;
   criticalCases: number;
-  accuracyRate: number;
-  workloadHours: number;
+  /** Mean of the model's self-reported confidence. Null when nothing recorded one. */
+  meanAiConfidencePct: number | null;
+  /** Median hours from arrival to sign-off over 30 days. Null until measurable. */
+  medianReviewHours: number | null;
+  reviewsMeasured: number;
+  accuracy?: { available: boolean; reason: string; endpoint: string };
 }
 
 interface ScanReview {
@@ -31,31 +50,67 @@ interface ScanReview {
   scanType: string;
   priority: 'urgent' | 'high' | 'medium' | 'low';
   submittedAt: string;
+  /** Clinical risk as recorded by the analysis. Null when none was written. */
+  triageLevel: string | null;
   aiPrediction: string;
-  aiConfidence: number;
-  bodyPart: string;
-  referringDoctor: string;
+  /**
+   * The model's self-reported confidence, or null when nothing scored the scan.
+   *
+   * Was typed `number`, so every render site wrote `{scan.aiConfidence}%`
+   * unguarded. The server sends null for a scan no model has run on, which
+   * printed as "Confidence: %".
+   */
+  aiConfidence: number | null;
+  /**
+   * Always null: a scan has no referring-doctor column. Typed `string` here, so
+   * the JSX rendered `Dr. {scan.referringDoctor}` and every row in the queue
+   * displayed a bare "Dr." with nothing after it.
+   */
+  referringDoctor: string | null;
+  /** Whether GET /api/scans/:id/image has anything to serve. */
+  hasImage?: boolean;
+  awaitingManualReview?: boolean;
   notes?: string;
 }
 
 interface CompletedScan {
   id: number;
-  patientName: string;
+  patientName: string | null;
   scanType: string;
   completedAt: string;
-  findings: string;
-  recommendation: string;
-  aiAccuracy: number;
+  findings: string | null;
+  recommendation: string | null;
+  /**
+   * Named for what it is.
+   *
+   * This was `aiAccuracy`, and the server field was renamed to aiConfidencePct
+   * precisely because it holds the model's confidence rather than a measured
+   * accuracy. The client was never updated, so it read a property that no
+   * longer arrives and rendered "AI Accuracy: %" on every completed row --
+   * mislabelled and blank at the same time.
+   */
+  aiConfidencePct: number | null;
 }
 
-export default function RadiologistDashboard({ user, setActiveTab }: { user: any; setActiveTab?: (tab: string) => void }) {
-  const [activeSection, setActiveSection] = useState('overview');
+export default function RadiologistDashboard({
+  user,
+  setActiveTab,
+  initialSection = 'overview',
+}: {
+  user: any;
+  setActiveTab?: (tab: string) => void;
+  /** Which inner tab to open on. The Scans tab opens on the review queue. */
+  initialSection?: 'overview' | 'pending' | 'completed' | 'outcomes';
+}) {
+  const [activeSection, setActiveSection] = useState<string>(initialSection);
   const [searchText, setSearchText] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<'all' | 'urgent' | 'high' | 'medium' | 'low'>('all');
   const [sortBy, setSortBy] = useState<'submittedAt' | 'priority' | 'aiConfidence'>('submittedAt');
   const [selectedScan, setSelectedScan] = useState<ScanReview | null>(null);
   const [reportText, setReportText] = useState('');
   const [findings, setFindings] = useState('');
+  /** The radiologist's own call, recorded as a specialist_review outcome with the report. */
+  const [reportOutcome, setReportOutcome] = useState<'malignant' | 'benign' | 'indeterminate' | ''>('');
   const [showStatsModal, setShowStatsModal] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -146,33 +201,46 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
 
   // Enhanced submit report mutation with proper error handling
   const submitReportMutation = useMutation({
-    mutationFn: async ({ scanId, findings, recommendation }: { 
-      scanId: number; 
-      findings: string; 
-      recommendation: string 
+    mutationFn: async ({ scanId, findings, recommendation, outcome }: {
+      scanId: number;
+      findings: string;
+      recommendation: string;
+      outcome?: string;
     }) => {
       const response = await fetch(`/api/radiologist/scans/${scanId}/report`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ findings, recommendation })
+        body: JSON.stringify({ findings, recommendation, ...(outcome ? { outcome } : {}) })
       });
+      const body = await response.json().catch(() => null);
       if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`Failed to submit report: ${response.status} ${errorText}`);
+        // The one partial case: report in, outcome not. Say so, rather than
+        // "failed", which would send them to write the report again.
+        if (body?.reportSaved) {
+          throw new Error(body.error);
+        }
+        throw new Error(`Failed to submit report: ${response.status} ${body?.error ?? ''}`);
       }
-      return response.json();
+      return body;
     },
-    onSuccess: () => {
+    onSuccess: (body: any) => {
       queryClient.invalidateQueries({ queryKey: ['/api/radiologist/pending-reviews'] });
       queryClient.invalidateQueries({ queryKey: ['/api/radiologist/completed-today'] });
       queryClient.invalidateQueries({ queryKey: ['/api/radiologist/stats'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/radiologist/awaiting-outcome'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/models/performance'] });
       setSelectedScan(null);
       setReportText('');
       setFindings('');
-      toast({ 
-        title: 'Success', 
-        description: 'Report submitted successfully' 
+      setReportOutcome('');
+      const verdict =
+        body?.modelWasCorrect === true ? ' The model agreed with you.'
+        : body?.modelWasCorrect === false ? ' The model disagreed with you; that is now on record.'
+        : '';
+      toast({
+        title: body?.outcome ? 'Report and outcome recorded' : 'Report submitted',
+        description: (body?.outcome ? 'Your read is recorded as a specialist review.' : 'Report submitted successfully') + verdict,
       });
     },
     onError: (error: unknown) => {
@@ -192,7 +260,7 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
       case 'high': return 'bg-orange-100 text-orange-800 border-orange-300 font-semibold';
       case 'medium': return 'bg-yellow-100 text-yellow-800 border-yellow-300 font-medium';
       case 'low': return 'bg-green-100 text-green-800 border-green-300 font-medium';
-      default: return 'bg-gray-100 text-gray-800 border-gray-300 font-medium';
+      default: return 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-600 font-medium';
     }
   };
 
@@ -243,23 +311,35 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
     );
   }
 
-  // Safe data access with fallbacks
-  const safeStats = radiologyStats || {
+  // Safe data access with fallbacks. The measured fields fall back to null, not
+  // to 0: "0 minutes median review time" is a claim, "—" says it is unknown.
+  const safeStats: RadiologyStats = radiologyStats || {
     pendingReviews: 0,
     completedToday: 0,
-    aiConfidence: 0,
-    avgReviewTime: 0,
     totalScansReviewed: 0,
     criticalCases: 0,
-    accuracyRate: 0,
-    workloadHours: 0
+    meanAiConfidencePct: null,
+    medianReviewHours: null,
+    reviewsMeasured: 0
   };
+
+  /** Renders a number that may not exist as a dash rather than as zero. */
+  const orDash = (value: number | null | undefined, suffix = '') =>
+    value === null || value === undefined ? '—' : `${value}${suffix}`;
 
   const safePendingScans = pendingScans || [];
   const safeCompletedScans = completedScans || [];
 
   const filteredPending = safePendingScans
-    .filter(s => !searchText || s.patientName.toLowerCase().includes(searchText.toLowerCase()) || s.scanType.toLowerCase().includes(searchText.toLowerCase()))
+    // Both fields are optional in the database. Calling .toLowerCase() on a
+    // null scanType throws inside render, which unmounts the whole dashboard
+    // into its error boundary the moment someone types in the search box.
+    .filter(s => {
+      if (!searchText) return true;
+      const needle = searchText.toLowerCase();
+      return (s.patientName ?? '').toLowerCase().includes(needle)
+        || (s.scanType ?? '').toLowerCase().includes(needle);
+    })
     .filter(s => priorityFilter === 'all' || s.priority === priorityFilter)
     .sort((a, b) => {
       if (sortBy === 'submittedAt') return new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime();
@@ -301,7 +381,9 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
                   {safeStats.completedToday || safeCompletedScans.length}
                 </p>
                 <p className="text-xs text-green-300">
-                  {safeStats.workloadHours}h workload
+                  {/* Was `workloadHours`, computed as todayScans * 0.2 — a made-up
+                      minutes-per-scan constant presented as hours worked. */}
+                  {safeStats.pendingReviews} still queued
                 </p>
               </div>
               <CheckCircle className="w-8 h-8 text-green-400" />
@@ -313,11 +395,15 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
           <CardContent className="p-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-purple-400">AI Collaboration</p>
+                <p className="text-sm font-medium text-purple-400">Mean AI Confidence</p>
                 <p className="text-3xl font-bold text-white">
-                  {safeStats.aiConfidence}%
+                  {safeStats.meanAiConfidencePct === null
+                    ? '—'
+                    : `${safeStats.meanAiConfidencePct}%`}
                 </p>
-                <p className="text-xs text-purple-300">avg confidence</p>
+                {/* Named for what it is. How sure the model was, not how often it
+                    was right — a model can be confidently wrong. */}
+                <p className="text-xs text-purple-300">not an accuracy figure</p>
               </div>
               <Brain className="w-8 h-8 text-purple-400" />
             </div>
@@ -328,12 +414,17 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
           <CardContent className="p-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-blue-400">Avg Review Time</p>
+                <p className="text-sm font-medium text-blue-400">Median Review Time</p>
                 <p className="text-3xl font-bold text-white">
-                  {safeStats.avgReviewTime}m
+                  {orDash(safeStats.medianReviewHours, 'h')}
                 </p>
                 <p className="text-xs text-blue-300">
-                  {safeStats.accuracyRate}% accuracy
+                  {/* The caption here read "96% accuracy" from a literal. It now
+                      reports the sample the median came from, so a median over
+                      three reviews is visibly a median over three reviews. */}
+                  {safeStats.reviewsMeasured > 0
+                    ? `over ${safeStats.reviewsMeasured} reviews, last 30 days`
+                    : 'not yet measurable'}
                 </p>
               </div>
               <Timer className="w-8 h-8 text-blue-400" />
@@ -344,15 +435,25 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
 
       {/* Enhanced Radiologist Interface */}
       <Tabs value={activeSection} onValueChange={setActiveSection}>
-        <TabsList className="grid w-full grid-cols-3 bg-slate-800 border-slate-600">
-          <TabsTrigger value="overview" className="text-slate-300 data-[state=active]:text-white">
+        {/* The active trigger inherits bg-background from the shadcn default,
+            which is white under the light theme — on a hardcoded slate-800 bar,
+            with data-[state=active]:text-white on top, that rendered the
+            selected tab as a blank white block. */}
+        <TabsList className="grid w-full grid-cols-4 bg-slate-800 border-slate-600">
+          <TabsTrigger value="overview" className="text-slate-300 data-[state=active]:bg-slate-700 data-[state=active]:text-white">
             Workstation
           </TabsTrigger>
-          <TabsTrigger value="pending" className="text-slate-300 data-[state=active]:text-white">
+          <TabsTrigger value="pending" className="text-slate-300 data-[state=active]:bg-slate-700 data-[state=active]:text-white">
             Pending Reviews ({safePendingScans.length})
           </TabsTrigger>
-          <TabsTrigger value="completed" className="text-slate-300 data-[state=active]:text-white">
+          <TabsTrigger value="completed" className="text-slate-300 data-[state=active]:bg-slate-700 data-[state=active]:text-white">
             Completed ({safeCompletedScans.length})
+          </TabsTrigger>
+          {/* The step that turns predictions into measurements. Without it the
+              platform can report what the models said and never whether they
+              were right. */}
+          <TabsTrigger value="outcomes" className="text-slate-300 data-[state=active]:bg-slate-700 data-[state=active]:text-white">
+            Outcomes
           </TabsTrigger>
         </TabsList>
 
@@ -426,23 +527,44 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
                   </div>
                 </div>
                 <div className="space-y-3">
+                  {/*
+                    A "Daily Target Progress" bar stood here, computed as
+                    completedToday / 30. No target of thirty reviews exists —
+                    not in the database, not in a setting, not anywhere. The
+                    denominator was typed, and the bar rendered a clinician's
+                    day as progress against a quota nobody set.
+
+                    What the queue can honestly report is its own size.
+                  */}
                   <div className="space-y-1">
                     <div className="flex justify-between text-sm text-slate-300">
-                      <span>Daily Target Progress</span>
-                      <span>{Math.min(Math.round(((safeStats.completedToday || safeCompletedScans.length) / 30) * 100), 100)}%</span>
+                      <span>Scans in the queue</span>
+                      <span className="tabular-nums">
+                        {(safeStats.pendingReviews || safePendingScans.length) +
+                          (safeStats.completedToday || safeCompletedScans.length)}
+                      </span>
                     </div>
-                    <Progress 
-                      value={Math.min(Math.round(((safeStats.completedToday || safeCompletedScans.length) / 30) * 100), 100)} 
-                      className="h-2" 
-                    />
+                    <p className="text-xs text-slate-500">
+                      Completed today plus still pending. There is no review quota.
+                    </p>
                   </div>
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-sm text-slate-300">
-                      <span>Detection Confidence</span>
-                      <span>{safeStats.accuracyRate}%</span>
+                  {/*
+                    A progress bar labelled "Detection Confidence" and filled to
+                    safeStats.accuracyRate — the server's literal 96 — stood here.
+                    A bar is a strong visual claim of a measured proportion, and
+                    there was no measurement behind it. It is replaced with the
+                    mean model confidence, labelled as such, and rendered only
+                    when a value exists.
+                  */}
+                  {safeStats.meanAiConfidencePct !== null && (
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-sm text-slate-300">
+                        <span>Mean AI confidence (not accuracy)</span>
+                        <span>{safeStats.meanAiConfidencePct}%</span>
+                      </div>
+                      <Progress value={safeStats.meanAiConfidencePct} className="h-2" />
                     </div>
-                    <Progress value={safeStats.accuracyRate} className="h-2" />
-                  </div>
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -468,9 +590,10 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
                               {scan.priority}
                             </Badge>
                           </div>
-                          <p className="text-sm text-slate-400">{scan.scanType} - {scan.bodyPart}</p>
+                          <p className="text-sm text-slate-400">{scan.scanType}</p>
                           <p className="text-xs text-slate-500">
-                            AI: {scan.aiPrediction} ({scan.aiConfidence}% confidence)
+                            AI: {scan.aiPrediction}
+                            {scan.aiConfidence != null && ` (${scan.aiConfidence}% confidence)`}
                           </p>
                         </div>
                         <Button 
@@ -500,8 +623,14 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
               <div className="flex items-center justify-between">
                 <div>
                   <CardTitle className="text-white">Pending Scan Reviews</CardTitle>
+                  {/* Said "{filteredPending.length} scans awaiting review",
+                      which drops as you type -- reporting the search result as
+                      though it were the size of the queue. */}
                   <div className="text-sm text-slate-400">
-                    {filteredPending.length} scans awaiting review
+                    {safePendingScans.length} scan
+                    {safePendingScans.length === 1 ? '' : 's'} awaiting review
+                    {filteredPending.length !== safePendingScans.length &&
+                      ` · ${filteredPending.length} shown`}
                   </div>
                 </div>
                 <Button
@@ -564,9 +693,7 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
                         <div className="flex items-center gap-3">
                           <div>
                             <h4 className="font-medium text-white">{scan.patientName}</h4>
-                            <p className="text-sm text-slate-400">
-                              {scan.scanType} - {scan.bodyPart}
-                            </p>
+                            <p className="text-sm text-slate-400">{scan.scanType}</p>
                           </div>
                           <Badge className={getPriorityColor(scan.priority)}>
                             {scan.priority}
@@ -576,21 +703,53 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
                           <div className="text-sm text-slate-400">
                             Submitted: {new Date(scan.submittedAt).toLocaleDateString()}
                           </div>
-                          <div className="text-sm text-slate-400">
-                            Dr. {scan.referringDoctor}
-                          </div>
+                          {/* Rendered "Dr. {null}" -- a bare "Dr." -- on every
+                              row. A scan records no referring doctor, so there
+                              is nothing to show unless one day there is. */}
+                          {scan.referringDoctor && (
+                            <div className="text-sm text-slate-400">
+                              Dr. {scan.referringDoctor}
+                            </div>
+                          )}
                         </div>
                       </div>
                       
-                      <div className="bg-blue-900/20 p-3 rounded border border-blue-700">
-                        <div className="flex items-center gap-2 mb-1">
-                          <Brain className="w-4 h-4 text-blue-400" />
-                          <span className="text-sm font-medium text-blue-300">AI Analysis</span>
+                      {/*
+                        A scan that no model could analyse is not an AI analysis.
+                        Both cases were drawn in the same blue "AI Analysis" box,
+                        so "No AI result - automated analysis unavailable" was
+                        presented as though it were a finding, with "(Confidence:
+                        %)" after it. They are different situations and the queue
+                        should not make a radiologist read carefully to tell them
+                        apart.
+                      */}
+                      {scan.awaitingManualReview ? (
+                        <div className="bg-amber-900/20 p-3 rounded border border-amber-700">
+                          <div className="flex items-center gap-2 mb-1">
+                            <AlertTriangle className="w-4 h-4 text-amber-400" />
+                            <span className="text-sm font-medium text-amber-300">
+                              No automated analysis
+                            </span>
+                          </div>
+                          <p className="text-sm text-amber-200">
+                            No model could run on this scan, so it carries no AI
+                            result. It depends entirely on your read.
+                          </p>
                         </div>
-                        <p className="text-sm text-blue-200">
-                          {scan.aiPrediction} (Confidence: {scan.aiConfidence}%)
-                        </p>
-                      </div>
+                      ) : (
+                        <div className="bg-blue-900/20 p-3 rounded border border-blue-700">
+                          <div className="flex items-center gap-2 mb-1">
+                            <Brain className="w-4 h-4 text-blue-400" />
+                            <span className="text-sm font-medium text-blue-300">AI Analysis</span>
+                          </div>
+                          <p className="text-sm text-blue-200">
+                            {scan.aiPrediction}
+                            {scan.aiConfidence == null
+                              ? ' (confidence not recorded)'
+                              : ` (Confidence: ${scan.aiConfidence}%)`}
+                          </p>
+                        </div>
+                      )}
 
                       <div className="flex gap-2">
                         <Button 
@@ -615,11 +774,34 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
                       </div>
                     </div>
                   ))}
-                  {safePendingScans.length === 0 && (
+                  {/*
+                    Tested safePendingScans while the list above renders
+                    filteredPending, so a search or priority filter that matched
+                    nothing produced neither rows nor a message -- a blank panel
+                    that looks like a failed load. The two cases also want
+                    different words: "nothing to review" and "nothing matches
+                    what you typed" are not the same news.
+                  */}
+                  {filteredPending.length === 0 && (
                     <div className="text-center text-slate-400 py-8">
                       <Scan className="w-16 h-16 mx-auto mb-4 opacity-50" />
-                      <p className="font-medium">No pending reviews at this time</p>
-                      <p className="text-sm">Great work! You're all caught up.</p>
+                      {safePendingScans.length === 0 ? (
+                        <>
+                          <p className="font-medium">No pending reviews at this time</p>
+                          <p className="text-sm">Great work! You're all caught up.</p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="font-medium">
+                            No scans match this search or filter
+                          </p>
+                          <p className="text-sm">
+                            {safePendingScans.length} scan
+                            {safePendingScans.length === 1 ? ' is' : 's are'} awaiting
+                            review. Clear the filters to see them.
+                          </p>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
@@ -675,22 +857,36 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
                           <div className="text-sm text-slate-400">
                             Completed: {new Date(scan.completedAt).toLocaleTimeString()}
                           </div>
-                          <div className="flex items-center gap-1">
-                            <Star className="w-3 h-3 text-yellow-500" />
-                            <span className="text-xs text-slate-300">AI Accuracy: {scan.aiAccuracy}%</span>
-                          </div>
+                          {/* Read scan.aiAccuracy, which the server renamed to
+                              aiConfidencePct because it is confidence, not a
+                              measured accuracy. It printed "AI Accuracy: %". */}
+                          {scan.aiConfidencePct != null && (
+                            <div className="flex items-center gap-1">
+                              <Star className="w-3 h-3 text-yellow-500" />
+                              <span className="text-xs text-slate-300">
+                                AI confidence: {scan.aiConfidencePct}%
+                              </span>
+                            </div>
+                          )}
                         </div>
                       </div>
                       
                       <div className="bg-slate-600 p-3 rounded">
                         <div className="text-sm font-medium mb-1 text-slate-300">Findings:</div>
-                        <p className="text-sm text-slate-200">{scan.findings}</p>
+                        <p className="text-sm text-slate-200">
+                          {scan.findings || 'No findings were recorded.'}
+                        </p>
                       </div>
                       
-                      <div className="bg-green-900/20 p-3 rounded border border-green-700">
-                        <div className="text-sm font-medium mb-1 text-green-300">Recommendation:</div>
-                        <p className="text-sm text-green-200">{scan.recommendation}</p>
-                      </div>
+                      {/* Drawn unconditionally, so a scan with no recommendation
+                          got an empty green panel headed "Recommendation:" --
+                          which reads as a recommendation that says nothing. */}
+                      {scan.recommendation && (
+                        <div className="bg-green-900/20 p-3 rounded border border-green-700">
+                          <div className="text-sm font-medium mb-1 text-green-300">Recommendation:</div>
+                          <p className="text-sm text-green-200">{scan.recommendation}</p>
+                        </div>
+                      )}
                     </div>
                   ))}
                   {safeCompletedScans.length === 0 && (
@@ -707,11 +903,15 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
         </TabsContent>
 
 
+        <TabsContent value="outcomes" className="space-y-4">
+          <OutcomeReviewPanel />
+        </TabsContent>
+
       </Tabs>
 
       {/* Enhanced Scan Review Modal */}
-      <Dialog open={!!selectedScan} onOpenChange={() => setSelectedScan(null)}>
-        <DialogContent className="bg-slate-800 border-slate-600 max-w-4xl max-h-[90vh] overflow-y-auto">
+      <Dialog open={!!selectedScan} onOpenChange={() => { setSelectedScan(null); setReportOutcome(''); }}>
+        <DialogContent aria-describedby={undefined} className="bg-slate-800 border-slate-600 max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-white flex items-center">
               <Brain className="w-5 h-5 mr-2" />
@@ -730,10 +930,6 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
                   <p className="text-white">{selectedScan.scanType}</p>
                 </div>
                 <div>
-                  <Label className="text-slate-400">Body Part</Label>
-                  <p className="text-white">{selectedScan.bodyPart}</p>
-                </div>
-                <div>
                   <Label className="text-slate-400">Priority</Label>
                   <Badge className={getPriorityColor(selectedScan.priority)}>
                     {selectedScan.priority}
@@ -741,7 +937,12 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
                 </div>
                 <div>
                   <Label className="text-slate-400">Referring Doctor</Label>
-                  <p className="text-white">Dr. {selectedScan.referringDoctor}</p>
+                  {/* "Dr. " followed by nothing, on every scan. */}
+                  <p className="text-white">
+                    {selectedScan.referringDoctor
+                      ? `Dr. ${selectedScan.referringDoctor}`
+                      : 'Not recorded'}
+                  </p>
                 </div>
                 <div>
                   <Label className="text-slate-400">Submitted</Label>
@@ -749,13 +950,59 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
                 </div>
               </div>
               
+              {/*
+                The image.
+
+                This dialog is what the button labelled "Open Viewer" opens, and
+                it contained no viewer: patient details, the AI verdict and two
+                textareas. A radiologist was being asked to write findings on a
+                scan the interface never showed them.
+
+                GET /api/scans/:id/image already existed and enforces its own
+                access check; nothing was calling it from here.
+              */}
+              <div className="rounded border border-slate-600 bg-slate-900 overflow-hidden">
+                {selectedScan.hasImage === false ? (
+                  <div className="p-8 text-center">
+                    <Image className="w-10 h-10 mx-auto mb-3 text-slate-600" />
+                    <p className="text-sm font-medium text-slate-300">No image stored</p>
+                    <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto">
+                      This scan has no image on file, so there is nothing to display.
+                      Any report written here rests on the record alone.
+                    </p>
+                  </div>
+                ) : (
+                  <img
+                    src={`/api/scans/${selectedScan.id}/image`}
+                    alt={`${selectedScan.scanType} scan for ${selectedScan.patientName}`}
+                    className="w-full max-h-[45vh] object-contain bg-black"
+                  />
+                )}
+              </div>
+
+              {/*
+                Where the model looked. Built into the inference service from
+                the start and never requested by any client until this. Hidden
+                when there is no image, since there is nothing to draw over.
+              */}
+              {selectedScan.hasImage !== false && (
+                <ScanExplanation
+                  scanId={selectedScan.id}
+                  hasModelResult={!selectedScan.awaitingManualReview && selectedScan.aiConfidence != null}
+                />
+              )}
+
               <div className="bg-blue-900/20 p-4 rounded border border-blue-700">
                 <div className="flex items-center gap-2 mb-2">
                   <Brain className="w-4 h-4 text-blue-400" />
                   <span className="text-blue-300 font-medium">AI Analysis</span>
                 </div>
                 <p className="text-blue-200">{selectedScan.aiPrediction}</p>
-                <p className="text-blue-300 text-sm mt-1">Confidence: {selectedScan.aiConfidence}%</p>
+                <p className="text-blue-300 text-sm mt-1">
+                  {selectedScan.aiConfidence == null
+                    ? 'Confidence not recorded'
+                    : `Confidence: ${selectedScan.aiConfidence}%`}
+                </p>
               </div>
 
               <div className="space-y-4">
@@ -779,12 +1026,47 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
                     rows={3}
                   />
                 </div>
+
+                {/*
+                  What is it? Asked here, once, at the moment the radiologist
+                  knows — not later in another tab. This is the row the
+                  production-accuracy figures are computed from; without it
+                  they stay at "not yet" forever.
+                */}
+                <div>
+                  <Label className="text-white">What is it? <span className="text-slate-400 font-normal">(optional — recorded as your specialist review)</span></Label>
+                  <div className="grid grid-cols-3 gap-2 mt-2">
+                    {([
+                      ['malignant', 'Malignant', 'bg-red-900/50 text-red-200 border-red-700'],
+                      ['benign', 'Benign', 'bg-emerald-900/50 text-emerald-200 border-emerald-700'],
+                      ['indeterminate', 'Indeterminate', 'bg-amber-900/50 text-amber-200 border-amber-700'],
+                    ] as const).map(([value, label, tone]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={reportOutcome === value}
+                        onClick={() => setReportOutcome(reportOutcome === value ? '' : value)}
+                        className={`rounded border px-3 py-2 text-sm transition-colors ${
+                          reportOutcome === value
+                            ? tone
+                            : 'border-slate-600 bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1.5">
+                    Append-only. A biopsy or pathology result recorded later outranks this and does
+                    not replace it. Leave blank if you are not making a call.
+                  </p>
+                </div>
               </div>
 
               <div className="flex justify-end space-x-2 pt-4 border-t border-slate-600">
                 <Button
                   variant="outline"
-                  onClick={() => setSelectedScan(null)}
+                  onClick={() => { setSelectedScan(null); setReportOutcome(''); }}
                   className="border-slate-600 text-slate-300"
                 >
                   Cancel
@@ -795,7 +1077,8 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
                       submitReportMutation.mutate({
                         scanId: selectedScan.id,
                         findings,
-                        recommendation: reportText
+                        recommendation: reportText,
+                        ...(reportOutcome ? { outcome: reportOutcome } : {}),
                       });
                     } else {
                       toast({
@@ -818,7 +1101,7 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
 
       {/* Stats Modal */}
       <Dialog open={showStatsModal} onOpenChange={setShowStatsModal}>
-        <DialogContent className="bg-slate-800 border-slate-600 max-w-4xl">
+        <DialogContent aria-describedby={undefined} className="bg-slate-800 border-slate-600 max-w-4xl">
           <DialogHeader>
             <DialogTitle className="text-white flex items-center">
               <TrendingUp className="w-5 h-5 mr-2" />
@@ -836,12 +1119,16 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
                 <div className="text-sm text-slate-300">Completed Today</div>
               </div>
               <div className="bg-slate-700 p-4 rounded-lg text-center">
-                <div className="text-2xl font-bold text-purple-400">{safeStats.aiConfidence}%</div>
-                <div className="text-sm text-slate-300">AI Confidence</div>
+                <div className="text-2xl font-bold text-purple-400">
+                  {safeStats.meanAiConfidencePct === null ? '—' : `${safeStats.meanAiConfidencePct}%`}
+                </div>
+                <div className="text-sm text-slate-300">Mean AI Confidence</div>
               </div>
               <div className="bg-slate-700 p-4 rounded-lg text-center">
-                <div className="text-2xl font-bold text-blue-400">{safeStats.avgReviewTime}m</div>
-                <div className="text-sm text-slate-300">Avg Review Time</div>
+                <div className="text-2xl font-bold text-blue-400">
+                  {orDash(safeStats.medianReviewHours, 'h')}
+                </div>
+                <div className="text-sm text-slate-300">Median Review Time</div>
               </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -857,12 +1144,21 @@ export default function RadiologistDashboard({ user, setActiveTab }: { user: any
                     <span className="text-red-400">{safeStats.criticalCases}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-300">Accuracy Rate</span>
-                    <span className="text-green-400">{safeStats.accuracyRate}%</span>
+                    <span className="text-slate-300">Reviews measured (30d)</span>
+                    <span className="text-blue-400">{safeStats.reviewsMeasured}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-300">Workload Hours</span>
-                    <span className="text-blue-400">{safeStats.workloadHours}h</span>
+                  {/*
+                    An "Accuracy Rate: 96%" row stood here, from a literal.
+                    Accuracy on this deployment is a comparison against confirmed
+                    outcomes and is reported where those live, with its
+                    denominator and interval attached.
+                  */}
+                  <div className="flex justify-between items-start gap-2 pt-2 border-t border-slate-600">
+                    <span className="text-slate-300">Model accuracy</span>
+                    <span className="text-slate-400 text-right text-xs max-w-[60%]">
+                      Measured from confirmed outcomes, not from this queue. See the
+                      model performance panel.
+                    </span>
                   </div>
                 </div>
               </div>

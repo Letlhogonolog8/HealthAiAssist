@@ -1,0 +1,72 @@
+# Render blueprint — FREE DEMO. No AI analysis.
+#
+# Use this file by setting "Blueprint Path" to render.free.yaml in Render.
+# render.yaml is the full deployment and stays the reference; this file is
+# generated from it (same web service and variables) with three differences:
+#
+#   - plan: free, so no payment details are needed;
+#   - NO inference service. Private services and the ~2 GB the models need are
+#     paid-only. Every scan is still stored (Supabase Storage) and queued for a
+#     clinician, with no automated result: the app refuses rather than guesses;
+#   - no model download, so no MODELS_GITHUB_TOKEN.
+#
+# The free instance sleeps after ~15 minutes without traffic; the first request
+# after that takes about a minute. Not for real patients: use render.yaml.
+#
+# Every secret is `sync: false` — Render prompts for it; nothing sensitive is
+# stored here. Values are the same as in .env (ENCRYPTION_KEYS EXACTLY as in
+# .env, or rows already encrypted in Supabase become unreadable).
+
+services:
+- type: web
+  name: healthai-assistant
+  runtime: node
+  plan: free
+  buildCommand: npm install --legacy-peer-deps && npm run build
+  startCommand: npm start
+  healthCheckPath: /api/ready
+  envVars:
+  - key: NODE_ENV
+    value: production
+  - key: HTTPS_ONLY
+    value: 'true'
+  - key: SESSION_SECRET
+    sync: false
+  - key: ENCRYPTION_KEYS
+    sync: false
+  - key: ENCRYPTION_ACTIVE_KEY_ID
+    value: k1
+  - key: MFA_ENFORCE
+    value: 'false'
+  - key: CARE_RELATIONSHIP_ENFORCE
+    value: 'false'
+  - key: DATABASE_URL
+    sync: false
+  - key: PUBLIC_APP_URL
+    sync: false
+  - key: OPENAI_API_KEY
+    sync: false
+  - key: OPENAI_MODEL
+    value: gpt-4o-mini
+  - key: SENDGRID_API_KEY
+    sync: false
+  - key: NOTIFICATION_FROM_EMAIL
+    sync: false
+  - key: TWILIO_ACCOUNT_SID
+    sync: false
+  - key: TWILIO_AUTH_TOKEN
+    sync: false
+  - key: TWILIO_PHONE_NUMBER
+    sync: false
+  - key: TWILIO_SMS_NUMBER
+    sync: false
+  - key: GOOGLE_CALENDAR_CREDENTIALS
+    sync: false
+  - key: GOOGLE_CALENDAR_ID
+    sync: false
+  - key: SUPABASE_URL
+    sync: false
+  - key: SUPABASE_SERVICE_ROLE_KEY
+    sync: false
+  - key: SUPABASE_SCAN_BUCKET
+    sync: false

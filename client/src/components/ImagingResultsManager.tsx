@@ -4,15 +4,30 @@ import { LayoutGrid, Table } from 'lucide-react';
 import ImagingResultsList from './ImagingResultsList';
 import ImagingResultsTable from './ImagingResultsTable';
 
+/**
+ * One analysed scan, as the imaging views receive it.
+ *
+ * `confidence`, `triageLevel` and `hasCancer` are nullable because the row they
+ * come from can genuinely lack them: a scan queued for manual review has no
+ * model output at all, and rows written before those columns existed have none
+ * either. They were previously typed as required, which is why every caller
+ * filled the gap with a literal — `scan.aiConfidence || '85%'` in the patient
+ * portal, and a risk band re-derived in the browser by searching the finding text
+ * for the word "cancer". Making absence representable is what removes the need
+ * to invent a value for it.
+ */
 interface ImagingResult {
   id: string;
   patientName: string;
   scanType: string;
   analysisDate: string;
-  confidence: number;
-  riskLevel: 'low' | 'medium' | 'high';
-  primaryFinding: string;
-  hasCancer: boolean;
+  /** Percent, or null when the scan recorded none. Never a default. */
+  confidence: number | null;
+  /** The band the model assigned, as stored. Null when no model ran. */
+  triageLevel: 'low' | 'medium' | 'high' | 'critical' | null;
+  primaryFinding: string | null;
+  /** The model's own call. Null means "no prediction", not "negative". */
+  hasCancer: boolean | null;
   imageUrl?: string;
 }
 
@@ -29,7 +44,7 @@ export default function ImagingResultsManager({ results, onViewResult, onDeleteR
     <div className="space-y-4">
       {/* View Toggle */}
       <div className="flex justify-end">
-        <div className="flex bg-gray-100 rounded-lg p-1">
+        <div className="flex bg-slate-100 dark:bg-slate-700 rounded-lg p-1">
           <Button
             variant={viewMode === 'cards' ? 'default' : 'ghost'}
             size="sm"

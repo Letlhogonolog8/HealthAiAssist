@@ -12,7 +12,16 @@ pip-log.txt
 pip-delete-this-directory.txt
 
 # Environment variables
+#
+# The glob matters as much as the exact names. A backup taken before editing
+# .env -- by a script, an editor, or by hand -- carries every secret the real
+# file does, and `.env` alone does not match `.env.backup` or `.env.save`.
 .env
+.env.*
+!.env.example
+!.env.template
+!.env.production
+!.env.calendar.example
 .env.local
 .env.development.local
 .env.test.local
@@ -68,7 +77,34 @@ Thumbs.db
 
 # Training data and model files (too large for git — ~600MB of MRI scans).
 # Stripped from history with git-filter-repo; keep them out of the repo.
-dataset/
+#
+# The exception is the model provenance records: the training, calibration,
+# OOD, verification and fairness JSON beside each artifact. They are a few
+# kilobytes each, they are what every model card and every published figure is
+# built from, and leaving them untracked meant a correction to a model's record
+# survived only on one machine. The reason for this rule is size; these are not
+# large. Weights (*.h5), arrays (*.npz) and the imaging itself stay out.
+dataset/*
+!dataset/data/
+dataset/data/*
+!dataset/data/*.json
+# Except these two, which are only meaningful beside data that stays ignored.
+# skin_tone_performance.json records a measurement of a specific .h5, and
+# ita_reference.json is a reference distribution over specific test images.
+# Tracking them without those files puts a checkout in a state no environment
+# should be in: tests/fairness.test.ts uses their presence as the signal that
+# the data is here, so committing them made CI run assertions against an
+# artifact it does not have (measured fingerprint ed06b8a0468e against a null
+# deployed one) instead of skipping. They are backed up by
+# `npm run backup:models`, like the artifacts they describe.
+dataset/data/skin_tone_performance.json
+dataset/data/ita_reference.json
+!dataset/lung_cancer_MRI_dataset/
+dataset/lung_cancer_MRI_dataset/*
+!dataset/lung_cancer_MRI_dataset/*.json
+!dataset/lung_nodule_model/
+dataset/lung_nodule_model/*
+!dataset/lung_nodule_model/*.json
 *.h5
 *.pkl
 *.joblib
@@ -80,3 +116,25 @@ temp/
 cookies.txt
 set-openai-key.bat
 *.env.production.local
+inference/__pycache__/
+
+# LIDC-IDRI working files. The annotations and manifests are redistributable
+# under CC BY 3.0, but they are large and reproducible from the TCIA download,
+# so the derived label table is tracked and the source folder is not.
+TCIA Folder/
+dataset/lidc-subset.tcia
+
+# pytest
+.pytest_cache/
+
+# Detector training outputs. Checkpoints, experiment manifests and sample
+# caches are produced by scripts/train_lung_detector.py and never committed:
+# a checkpoint is identified by its SHA-256 fingerprint, recorded in the
+# experiment manifest, and backed up with `npm run backup:models`, not by git.
+artifacts/
+training/__pycache__/
+training/**/__pycache__/
+*.pt
+*.pth
+*.ckpt
+*.onnx

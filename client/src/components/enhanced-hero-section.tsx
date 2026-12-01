@@ -1,132 +1,192 @@
-import { useState, useEffect } from "react";
+/**
+ * Homepage hero.
+ *
+ * Every headline figure here is read from the live API rather than written into
+ * the copy. The previous version advertised "97% Detection Confidence", "30%
+ * Earlier Detection", "60% Workflow Efficiency" and an "FDA Compliant" badge —
+ * none of which were measured, and the FDA claim was simply false. Hardcoded
+ * marketing numbers drift away from the system the moment either changes; these
+ * cannot, because they come from /api/models/cards.
+ *
+ * ── On the layout ──────────────────────────────────────────────────────────
+ *
+ * The content sat in a single 3xl column inside a 6xl container, so on any wide
+ * screen the right half of the hero was empty and the three statistics ran as a
+ * thin unaccented row beneath it. They are the most load-bearing thing on the
+ * page — they are the claim the rest of the site is evidence for — so they now
+ * occupy their own panel opposite the copy, where the eye lands on them.
+ */
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { LogIn, Info, Brain, Plus, Check, Microscope, Activity, Zap } from "lucide-react";
+import { LogIn, Info, ShieldAlert, FlaskConical, UserCheck } from "lucide-react";
 
 interface EnhancedHeroSectionProps {
   onLoginClick: () => void;
 }
 
+interface ModelCard {
+  scanType: string;
+  enabled: boolean;
+  status: "CURRENT" | "VALIDATION" | "DISABLED";
+  evaluation: {
+    balancedAccuracy: number;
+    sensitivity: number;
+    specificity: number;
+  } | null;
+}
+
 export default function EnhancedHeroSection({ onLoginClick }: EnhancedHeroSectionProps) {
-  const [animateStats, setAnimateStats] = useState(false);
+  const { data, isLoading } = useQuery<{ models: ModelCard[] }>({
+    queryKey: ["/api/models/cards"],
+    queryFn: async () => (await fetch("/api/models/cards")).json(),
+  });
 
-  useEffect(() => {
-    setTimeout(() => setAnimateStats(true), 1000);
-  }, []);
+  // Status comes from the server's capability computation (registry plus
+  // governance), not from the `enabled` flag alone: a model that is enabled but
+  // whose deployed artifact is not the measured one is DISABLED here too.
+  const current = data?.models.filter((m) => m.status === "CURRENT") ?? [];
+  const validation = data?.models.filter((m) => m.status === "VALIDATION") ?? [];
+  const disabled = data?.models.filter((m) => m.status === "DISABLED") ?? [];
+  const serving = [...current, ...validation];
+  const best = current
+    .map((m) => m.evaluation?.sensitivity ?? 0)
+    .reduce((max, value) => Math.max(max, value), 0);
 
-  const stats = [
-    { value: "5", label: "Cancer Types", color: "text-blue-400" },
-    { value: "97%", label: "Detection Confidence", color: "text-green-400" },
-    { value: "30%", label: "Earlier Detection", color: "text-cyan-400" },
-    { value: "60%", label: "Workflow Efficiency", color: "text-purple-400" },
+  // Counted, not written. This detail line used to read "three more have no
+  // classifier at all" and "disabled after evaluation" — the first a literal
+  // that would survive any change to the registry, the second a reason that
+  // was wrong the first time a model was withdrawn for a different one.
+  const detailParts = [
+    validation.length ? `${validation.length} under validation terms` : null,
+    disabled.length ? `${disabled.length} withdrawn — the reason is on its model card` : null,
+  ].filter(Boolean);
+  const facts = [
+    {
+      value: serving.length ? String(serving.length) : "—",
+      label: serving.length === 1 ? "modality with a serving model" : "modalities with a serving model",
+      detail: detailParts.length ? detailParts.join("; ") : "every registered model is serving",
+    },
+    {
+      value: best ? `${(best * 100).toFixed(1)}%` : "—",
+      label: "best measured sensitivity (current models)",
+      detail: "on a held-out test set, never used in training",
+    },
+    {
+      value: "100%",
+      label: "of results require clinician review",
+      detail: "no path through the system bypasses it",
+    },
   ];
 
   return (
-    <section className="relative bg-gradient-to-br from-slate-900 via-blue-900 to-slate-800 py-20 overflow-hidden">
-      <div className="absolute inset-0 opacity-10">
-        <div className="absolute top-20 left-10 w-32 h-32 bg-blue-500 rounded-full animate-pulse"></div>
-        <div className="absolute bottom-20 right-10 w-24 h-24 bg-cyan-500 rounded-full animate-bounce"></div>
-        <div className="absolute top-1/2 left-1/4 w-16 h-16 bg-purple-500 rounded-full animate-ping"></div>
-        <div className="absolute top-1/3 right-1/3 w-20 h-20 bg-green-500 rounded-full animate-pulse delay-1000"></div>
-        <div className="absolute bottom-1/3 left-1/3 w-12 h-12 bg-yellow-500 rounded-full animate-bounce delay-500"></div>
-      </div>
+    <section className="relative overflow-hidden bg-slate-950">
+      {/* Two soft light sources and a hairline grid, rather than five animated
+          blobs. The grid fades out well before the copy so it never competes
+          with text. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(48rem 26rem at 12% -8%, rgba(6,182,212,0.14), transparent 62%), radial-gradient(40rem 24rem at 88% 0%, rgba(37,99,235,0.12), transparent 60%)",
+        }}
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 opacity-[0.35]"
+        style={{
+          backgroundImage:
+            "linear-gradient(to right, rgba(148,163,184,0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.07) 1px, transparent 1px)",
+          backgroundSize: "64px 64px",
+          maskImage: "radial-gradient(70% 55% at 50% 0%, black, transparent)",
+          WebkitMaskImage: "radial-gradient(70% 55% at 50% 0%, black, transparent)",
+        }}
+      />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-          <div className="space-y-8">
-            <div className="space-y-4">
-              <div className="flex items-center space-x-2 mb-4">
-                <Activity className="w-6 h-6 text-cyan-500 animate-pulse" />
-                <span className="text-cyan-400 font-semibold">AI-Powered Healthcare</span>
-              </div>
-              
-              <h1 className="text-4xl md:text-5xl lg:text-6xl font-bold text-white leading-tight animate-fade-in-up">
-                <span className="bg-gradient-to-r from-blue-400 to-cyan-400 bg-clip-text text-transparent animate-pulse">
-                  HAI
-                </span>
-              </h1>
-              
-              <h2 className="text-2xl md:text-3xl lg:text-4xl font-semibold text-blue-300 animate-fade-in-up delay-200">
-                Comprehensive Cancer Detection Platform
-              </h2>
-              
-              <p className="text-lg text-slate-300 leading-relaxed max-w-2xl animate-fade-in-up delay-300">
-                Advanced multi-modal AI technology for precise cancer detection across five major 
-                types: breast, lung, skin, colon, and prostate. Enhancing early detection to improve 
-                patient outcomes with cutting-edge machine learning algorithms.
-              </p>
-
-              <div className="grid grid-cols-2 gap-4 mt-6">
-                <div className="flex items-center space-x-2">
-                  <Zap className="w-4 h-4 text-yellow-400" />
-                  <span className="text-slate-300 text-sm">Real-time Analysis</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Brain className="w-4 h-4 text-purple-400" />
-                  <span className="text-slate-300 text-sm">AI-Powered Insights</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Microscope className="w-4 h-4 text-blue-400" />
-                  <span className="text-slate-300 text-sm">Medical Grade Accuracy</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Check className="w-4 h-4 text-green-400" />
-                  <span className="text-slate-300 text-sm">FDA Compliant</span>
-                </div>
-              </div>
+      <div className="relative max-w-6xl mx-auto px-6 pt-16 pb-20 lg:pt-24 lg:pb-28">
+        <div className="grid gap-14 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-16 lg:items-center">
+          {/* ── Copy ── */}
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/25 bg-cyan-500/[0.07] px-3 py-1.5 text-xs font-medium text-cyan-300">
+              <FlaskConical className="w-3.5 h-3.5" />
+              Research prototype — not a medical device
             </div>
-            
-            <div className="flex flex-col sm:flex-row gap-4 animate-fade-in-up delay-500">
-              <Button 
+
+            {/* Sized to the column, not to the page. At 3.75rem the first line
+                broke after "screening", leaving an orphaned "triage," and
+                pushing the paragraph below the fold on a laptop. */}
+            <h1 className="mt-6 text-[2.4rem] leading-[1.08] sm:text-[2.9rem] lg:text-[3.15rem] font-bold tracking-[-0.03em] text-white text-balance">
+              Cancer screening triage,
+              <span className="block mt-1 bg-gradient-to-r from-cyan-300 to-sky-400 bg-clip-text text-transparent">
+                with the evidence attached.
+              </span>
+            </h1>
+
+            <p className="mt-6 text-lg text-slate-400 leading-relaxed max-w-xl">
+              Imaging models with their measurements attached, and a consented genomics
+              pipeline. Every number this system reports traces to a measurement you can
+              reproduce, and it refuses to answer where it has no basis to — including
+              withdrawing a model it found answering questions it had never been measured
+              on.
+            </p>
+
+            <div className="mt-9 flex flex-wrap gap-3">
+              <Button
                 onClick={onLoginClick}
                 size="lg"
-                className="bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white px-8 py-3 font-semibold transform hover:scale-105 transition-all duration-200 shadow-lg hover:shadow-2xl animate-pulse"
+                className="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold shadow-lg shadow-cyan-500/20"
               >
-                <LogIn className="w-5 h-5 mr-2" />
-                Access Platform
+                <LogIn className="w-4 h-4 mr-2" />
+                Access platform
               </Button>
-              <Button 
+              <Button
                 variant="outline"
                 size="lg"
-                className="border-blue-400 text-blue-300 hover:bg-blue-800 hover:border-blue-300 px-8 py-3 font-semibold transition-all duration-200 hover:scale-105"
-                onClick={() => {
-                  const aboutSection = document.getElementById('ai-features-section');
-                  if (aboutSection) {
-                    aboutSection.scrollIntoView({ behavior: 'smooth' });
-                  }
-                }}
+                className="border-slate-700 bg-slate-900/50 text-slate-200 hover:bg-slate-800 hover:text-white"
+                onClick={() =>
+                  document.getElementById("performance")?.scrollIntoView({ behavior: "smooth" })
+                }
               >
-                <Info className="w-5 h-5 mr-2" />
-                Learn More
+                <Info className="w-4 h-4 mr-2" />
+                See measured performance
               </Button>
             </div>
 
-
-          </div>
-          
-          <div className="relative animate-fade-in-right delay-700">
-            <div className="bg-gradient-to-br from-blue-600 to-blue-800 rounded-full w-80 h-80 mx-auto flex items-center justify-center shadow-2xl hover:shadow-3xl transition-all duration-500 hover:scale-105 animate-float">
-              <div className="relative">
-                <div className="w-48 h-48 bg-blue-700 rounded-full flex items-center justify-center relative animate-spin-slow">
-                  <div className="w-24 h-24 bg-cyan-500 rounded-full flex items-center justify-center animate-pulse">
-                    <Brain className="w-12 h-12 text-white animate-bounce" />
-                  </div>
-                  <div className="absolute -top-2 -right-2 w-8 h-8 bg-white rounded-full flex items-center justify-center animate-ping">
-                    <Plus className="w-4 h-4 text-blue-600" />
-                  </div>
-                  <div className="absolute -bottom-4 -left-4 w-8 h-8 bg-green-400 rounded-full flex items-center justify-center animate-bounce delay-300">
-                    <Check className="w-4 h-4 text-white" />
-                  </div>
-                  <div className="absolute top-8 -left-8 w-6 h-6 bg-cyan-400 rounded-full flex items-center justify-center animate-pulse delay-500">
-                    <Microscope className="w-3 h-3 text-white" />
-                  </div>
-                </div>
-              </div>
+            {/* Honest counterparts to the old trust badges. */}
+            <div className="mt-9 flex flex-wrap gap-x-6 gap-y-2.5 text-[13px] text-slate-400">
+              <span className="inline-flex items-center gap-2">
+                <UserCheck className="w-3.5 h-3.5" />
+                Clinician sign-off required
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <ShieldAlert className="w-3.5 h-3.5" />
+                No regulatory clearance
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <FlaskConical className="w-3.5 h-3.5" />
+                Reproducible evaluation
+              </span>
             </div>
           </div>
+
+          {/* ── The numbers the rest of the page is evidence for ── */}
+          <dl className="rounded-2xl border border-slate-800 bg-slate-900/50 backdrop-blur-sm divide-y divide-slate-800 overflow-hidden">
+            {facts.map((fact) => (
+              <div key={fact.label} className="px-6 py-5 sm:px-7 sm:py-6">
+                <dt className="text-[2.1rem] leading-none font-semibold text-white tabular-nums">
+                  {isLoading && fact.value === "—" ? (
+                    <span className="inline-block h-8 w-20 rounded bg-slate-800 animate-pulse align-middle" />
+                  ) : (
+                    fact.value
+                  )}
+                </dt>
+                <dd className="mt-2 text-sm text-slate-300">{fact.label}</dd>
+                <dd className="mt-0.5 text-xs text-slate-400">{fact.detail}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </div>
-
-      <div className="absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-t from-slate-800 to-transparent"></div>
     </section>
   );
 }

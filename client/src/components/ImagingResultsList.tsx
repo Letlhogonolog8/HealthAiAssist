@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { triageClass, triageLabel } from '@/lib/triage';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { 
   Search, 
@@ -16,15 +17,30 @@ import {
   MoreHorizontal
 } from 'lucide-react';
 
+/**
+ * One analysed scan, as the imaging views receive it.
+ *
+ * `confidence`, `triageLevel` and `hasCancer` are nullable because the row they
+ * come from can genuinely lack them: a scan queued for manual review has no
+ * model output at all, and rows written before those columns existed have none
+ * either. They were previously typed as required, which is why every caller
+ * filled the gap with a literal — `scan.aiConfidence || '85%'` in the patient
+ * portal, and a risk band re-derived in the browser by searching the finding text
+ * for the word "cancer". Making absence representable is what removes the need
+ * to invent a value for it.
+ */
 interface ImagingResult {
   id: string;
   patientName: string;
   scanType: string;
   analysisDate: string;
-  confidence: number;
-  riskLevel: 'low' | 'medium' | 'high';
-  primaryFinding: string;
-  hasCancer: boolean;
+  /** Percent, or null when the scan recorded none. Never a default. */
+  confidence: number | null;
+  /** The band the model assigned, as stored. Null when no model ran. */
+  triageLevel: 'low' | 'medium' | 'high' | 'critical' | null;
+  primaryFinding: string | null;
+  /** The model's own call. Null means "no prediction", not "negative". */
+  hasCancer: boolean | null;
   imageUrl?: string;
 }
 
@@ -42,21 +58,12 @@ export default function ImagingResultsList({ results, onViewResult, onDeleteResu
   const [sortBy, setSortBy] = useState<'date' | 'confidence' | 'risk'>('date');
   const itemsPerPage = 6;
 
-  const getRiskColor = (risk: string) => {
-    switch (risk) {
-      case 'high': return 'bg-red-100 text-red-800 border-red-300';
-      case 'medium': return 'bg-yellow-100 text-yellow-800 border-yellow-300';
-      case 'low': return 'bg-green-100 text-green-800 border-green-300';
-      default: return 'bg-gray-100 text-gray-800 border-gray-300';
-    }
-  };
-
   const filteredAndSortedResults = useMemo(() => {
     let filtered = results.filter(result => {
       const matchesSearch = result.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
                            result.scanType.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                           result.primaryFinding.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesRisk = filterRisk === 'all' || result.riskLevel === filterRisk;
+                           (result.primaryFinding ?? '').toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesRisk = filterRisk === 'all' || result.triageLevel === filterRisk;
       const matchesScanType = filterScanType === 'all' || result.scanType.toLowerCase() === filterScanType.toLowerCase();
       
       return matchesSearch && matchesRisk && matchesScanType;
@@ -68,10 +75,12 @@ export default function ImagingResultsList({ results, onViewResult, onDeleteResu
         case 'date':
           return new Date(b.analysisDate).getTime() - new Date(a.analysisDate).getTime();
         case 'confidence':
-          return b.confidence - a.confidence;
+          // Unmeasured sorts last rather than as zero, so a scan with no
+          // recorded confidence is not ranked below one the model was unsure of.
+          return (b.confidence ?? -1) - (a.confidence ?? -1);
         case 'risk':
           const riskOrder = { high: 3, medium: 2, low: 1 };
-          return riskOrder[b.riskLevel] - riskOrder[a.riskLevel];
+          return (riskOrder[b.triageLevel ?? ''] ?? -1) - (riskOrder[a.triageLevel ?? ''] ?? -1);
         default:
           return 0;
       }
@@ -96,7 +105,7 @@ export default function ImagingResultsList({ results, onViewResult, onDeleteResu
               <Brain className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h2 className="text-xl font-bold text-gray-800">Medical Imaging Results</h2>
+              <h2 className="text-xl font-bold text-foreground">Medical Imaging Results</h2>
               <p className="text-sm text-blue-600 font-medium">{results.length} total analyses</p>
             </div>
           </CardTitle>
@@ -169,8 +178,8 @@ export default function ImagingResultsList({ results, onViewResult, onDeleteResu
         <Card className="text-center py-12">
           <CardContent>
             <Brain className="w-16 h-16 mx-auto mb-4 text-gray-300" />
-            <h3 className="text-lg font-semibold text-gray-600 mb-2">No Results Found</h3>
-            <p className="text-gray-500">Try adjusting your search or filter criteria</p>
+            <h3 className="text-lg font-semibold text-muted-foreground mb-2">No Results Found</h3>
+            <p className="text-muted-foreground">Try adjusting your search or filter criteria</p>
           </CardContent>
         </Card>
       ) : (
@@ -180,11 +189,11 @@ export default function ImagingResultsList({ results, onViewResult, onDeleteResu
               <CardHeader className="pb-3">
                 <div className="flex items-start justify-between">
                   <div className="flex-1">
-                    <h3 className="font-bold text-gray-800 truncate">{result.patientName}</h3>
-                    <p className="text-sm text-gray-600">{result.scanType.toUpperCase()}</p>
+                    <h3 className="font-bold text-foreground truncate">{result.patientName}</h3>
+                    <p className="text-sm text-muted-foreground">{result.scanType.toUpperCase()}</p>
                   </div>
-                  <Badge className={`${getRiskColor(result.riskLevel)} text-xs`}>
-                    {result.riskLevel.toUpperCase()}
+                  <Badge className={`${triageClass(result.triageLevel)} text-xs`}>
+                    {triageLabel(result.triageLevel)}
                   </Badge>
                 </div>
               </CardHeader>
@@ -192,17 +201,19 @@ export default function ImagingResultsList({ results, onViewResult, onDeleteResu
                 {/* Key Metrics */}
                 <div className="grid grid-cols-2 gap-4">
                   <div className="text-center p-3 bg-blue-50 rounded-lg">
-                    <div className="text-2xl font-bold text-blue-600">{result.confidence}%</div>
-                    <div className="text-xs text-gray-600">Confidence</div>
+                    <div className="text-2xl font-bold text-blue-600">
+                      {result.confidence === null ? '—' : `${result.confidence}%`}
+                    </div>
+                    <div className="text-xs text-muted-foreground">Confidence</div>
                   </div>
-                  <div className="text-center p-3 bg-gray-50 rounded-lg">
-                    <div className="text-sm font-bold text-gray-800">{result.primaryFinding}</div>
-                    <div className="text-xs text-gray-600">Finding</div>
+                  <div className="text-center p-3 bg-slate-50 dark:bg-slate-800 rounded-lg">
+                    <div className="text-sm font-bold text-foreground">{result.primaryFinding}</div>
+                    <div className="text-xs text-muted-foreground">Finding</div>
                   </div>
                 </div>
 
                 {/* Analysis Date */}
-                <div className="flex items-center gap-2 text-sm text-gray-600">
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Calendar className="w-4 h-4" />
                   <span>{new Date(result.analysisDate).toLocaleDateString()}</span>
                 </div>
@@ -241,7 +252,7 @@ export default function ImagingResultsList({ results, onViewResult, onDeleteResu
         <Card className="border-0 shadow-lg">
           <CardContent className="p-4">
             <div className="flex items-center justify-between">
-              <div className="text-sm text-gray-600">
+              <div className="text-sm text-muted-foreground">
                 Showing {startIndex + 1}-{Math.min(startIndex + itemsPerPage, filteredAndSortedResults.length)} of {filteredAndSortedResults.length} results
               </div>
               <div className="flex items-center gap-2">

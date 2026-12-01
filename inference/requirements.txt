@@ -1,0 +1,31 @@
+# Inference service. Installed AFTER the repository-root requirements.txt
+# (tensorflow, numpy, pillow), in a SEPARATE pip invocation:
+#
+#   pip install -r requirements.txt
+#   pip install -r inference/requirements.txt
+#
+# One combined `pip install -r requirements.txt -r inference/requirements.txt`
+# cannot resolve. TensorFlow 2.13 declares typing-extensions<4.6, while FastAPI's
+# pydantic 2 needs typing-extensions>=4.6.1. The cap is over-cautious — later
+# TensorFlow releases dropped it — and this exact combination is the one the
+# service has run on since it was written. The second step upgrades
+# typing-extensions and pip prints a dependency warning; that warning is
+# expected and the build still exits 0. Verified 2026-11-30 on Python 3.11: all
+# three models load with their recorded fingerprints and match the measurement
+# stack's outputs.
+#
+# Pinned to the versions the service and its pytest suite were verified on.
+fastapi==0.115.6
+starlette==0.41.3
+pydantic==2.10.4
+uvicorn[standard]==0.32.1
+python-multipart==0.0.20
+
+# DICOM ingestion. Radiology hardware already emits this; accepting it is what
+# lets the triage queue sit behind existing equipment. Pinned below 3: pydicom
+# 3.0 changed reading and pixel-handling APIs that inference/dicom_ingest.py uses.
+pydicom==2.4.4
+
+# The lung-region constraint fills in-plane holes with scipy.ndimage
+# (inference/lung_mask.py).
+scipy==1.10.1
