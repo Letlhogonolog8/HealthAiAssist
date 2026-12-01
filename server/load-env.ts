@@ -18,6 +18,10 @@
  */
 import dotenv from 'dotenv';
 
+/** External-service credentials a harness-started server must never hold. */
+export const HARNESS_STRIPPED =
+  /^(SUPABASE_|GOOGLE_CLOUD_|GOOGLE_CALENDAR_(CREDENTIALS|ID)$|TWILIO_|SENDGRID_|OPENAI_API_KEY$|MODELS_GITHUB_TOKEN$|NOTIFICATION_FROM_EMAIL$)/;
+
 // Production never reads .env: Railway and Render inject the real values, and
 // those must not be second-guessed by a file that happens to be on disk.
 if (process.env.NODE_ENV !== 'production') {
@@ -59,6 +63,22 @@ if (process.env.NODE_ENV !== 'production') {
   );
 
   for (const key of shadowed) process.env[key] = parsed[key];
+
+  // A server the test harness started never talks to a real external service.
+  //
+  // The harness exempts DATABASE_URL so the suite cannot write to the hosted
+  // database; storage, SMS, email and calendar credentials had no such guard.
+  // Once .env carried SUPABASE_* (2026-11-30), every `npm test` uploaded its
+  // test images to the production scan bucket — found 2026-12-01 as 6 orphaned
+  // objects — and a test that books an appointment could have sent a real SMS.
+  // The values reach the child either from .env or inherited from the parent
+  // test process (which loaded .env itself), so they are removed here, after
+  // both, rather than filtered at either source.
+  if (process.env.HEALTHAI_TEST_HARNESS === 'true') {
+    for (const key of Object.keys(process.env)) {
+      if (HARNESS_STRIPPED.test(key)) delete process.env[key];
+    }
+  }
 
   // Values are never printed — only the key names, and only when they diverged.
   if (shadowed.length) {
