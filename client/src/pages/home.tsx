@@ -25,6 +25,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Link } from "wouter";
+import { useScrollToHash } from "@/lib/section-nav";
+import { usePageTitle } from "@/lib/page-title";
 import { Dna, Scale, Lock, Ban, ArrowRight, AlertTriangle } from "lucide-react";
 
 interface HomeProps {
@@ -69,6 +71,9 @@ const REFUSALS = [
 
 export default function Home({ onLoginSuccess }: HomeProps & { userId?: number }) {
   const [showLoginDialog, setShowLoginDialog] = useState(false);
+  usePageTitle();
+  // Arriving from another page via "AI Performance" or "Coverage" (/#performance).
+  useScrollToHash();
 
   const { data: transferability } = useQuery<{
     citation: string;

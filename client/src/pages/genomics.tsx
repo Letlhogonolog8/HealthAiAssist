@@ -18,6 +18,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
 import { AlertTriangle, Dna, ShieldCheck, Scale, FileWarning, Info } from 'lucide-react';
+import Navigation from '@/components/navigation';
+import Footer from '@/components/footer';
+import { usePageTitle } from '@/lib/page-title';
 
 interface TransferabilityGroup {
   group: string;
@@ -69,7 +72,14 @@ const bandColour = (band: string) =>
   band === 'moderate' ? 'bg-amber-500' :
   band === 'low' ? 'bg-green-600' : 'bg-slate-50 dark:bg-slate-8000';
 
-export default function GenomicsPage({ user }: { user?: any }) {
+export default function GenomicsPage({
+  user,
+  onLoginSuccess,
+}: {
+  user?: any;
+  onLoginSuccess?: (user: any) => void;
+}) {
+  usePageTitle('Genomics');
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const patientId = user?.id;
@@ -161,8 +171,13 @@ export default function GenomicsPage({ user }: { user?: any }) {
     onError: (e: any) => toast({ title: 'No assessment produced', description: e.message, variant: 'destructive' }),
   });
 
+  // The page used to render with no navigation and no footer: a public visitor
+  // who reached it from the homepage had no way back except the browser button.
+  // Same frame as the standalone screening-tools page.
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-6">
+    <div className="min-h-screen bg-background flex flex-col">
+      <Navigation user={user} onLoginSuccess={onLoginSuccess} solid />
+    <main className="flex-1 w-full max-w-6xl mx-auto px-6 py-10 space-y-6">
       <div className="flex items-center gap-3">
         <Dna className="w-8 h-8 text-blue-600 dark:text-blue-400" />
         <div>
@@ -552,6 +567,8 @@ export default function GenomicsPage({ user }: { user?: any }) {
           )}
         </TabsContent>
       </Tabs>
+    </main>
+      <Footer />
     </div>
   );
 }

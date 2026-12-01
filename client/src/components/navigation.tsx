@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger, SheetClose } from "@/components/ui/sheet";
 import { ThemeToggle } from "@/components/theme-toggle";
 import LoginDialog from "./login-dialog";
+import { goToSection } from "@/lib/section-nav";
 
 interface NavigationProps {
   user?: any;
@@ -64,7 +65,7 @@ export default function Navigation({
   onLoginClick,
   solid = false,
 }: NavigationProps) {
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
   const [showLoginDialog, setShowLoginDialog] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -77,9 +78,8 @@ export default function Navigation({
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  const scrollToSection = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
+  // Works from every page, not only the homepage: see lib/section-nav.
+  const scrollToSection = (id: string) => goToSection(id, location, navigate);
 
   const openLogin = () => (onLoginClick ? onLoginClick() : setShowLoginDialog(true));
 

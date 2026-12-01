@@ -21,7 +21,9 @@
  * has, and repeats the status line — because the footer is the part of a page
  * people scroll to when they are trying to work out what something is.
  */
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
+import { useQuery } from "@tanstack/react-query";
+import { goToSection } from "@/lib/section-nav";
 import { Activity, Github, ShieldAlert } from "lucide-react";
 
 const SECTIONS = [
@@ -37,8 +39,24 @@ const SECTIONS = [
 ];
 
 export default function Footer() {
-  const scrollTo = (id: string) =>
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const [location, navigate] = useLocation();
+  const scrollTo = (id: string) => goToSection(id, location, navigate);
+
+  // The count is read from the registry, like the hero's. It said "two" as a
+  // fixed string, which is false on a deployment with no models (the free
+  // demo serves none) and would go stale the next time one is bound.
+  const { data } = useQuery<{ models: { enabled: boolean }[] }>({
+    queryKey: ["/api/models/cards"],
+    queryFn: async () => (await fetch("/api/models/cards")).json(),
+  });
+  const serving = data?.models?.filter((m) => m.enabled).length;
+  const NUMBER = ["no", "one", "two", "three", "four", "five"];
+  const summary =
+    serving === undefined
+      ? "Screening triage for medical images"
+      : serving === 0
+        ? "Medical images stored and queued for clinician review (no model is serving on this deployment)"
+        : `Screening triage for ${NUMBER[serving] ?? serving} imaging ${serving === 1 ? "modality" : "modalities"}`;
 
   return (
     <footer className="bg-slate-950 border-t border-slate-800">
@@ -55,8 +73,7 @@ export default function Footer() {
               </span>
             </div>
             <p className="mt-4 text-sm text-slate-400 leading-relaxed max-w-sm">
-              Screening triage for two imaging modalities, with a consented genomics
-              pipeline. Every figure traces to an evaluation you can reproduce.
+              {summary}, with a consented genomics pipeline. Every figure traces to an evaluation you can reproduce.
             </p>
           </div>
 

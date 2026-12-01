@@ -21,9 +21,9 @@
  * source string is still the model card's own text. Sentences naming a hard
  * limit (a miss rate, an unmeasurable subgroup, the absence of clinical
  * validation) are marked, because those are the ones a reader skimming must not
- * skip. The panel is a `<details open>`: collapsible for someone comparing
- * metrics across cards, open by default so no caveat is hidden from anyone who
- * did not think to look.
+ * skip. Those hard limits are always shown; the remaining caveats sit behind
+ * a "Show N more" toggle (open when there is no hard limit to show), so the
+ * sentences that matter most are not buried under the rest.
  */
 import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
@@ -130,7 +130,15 @@ export default function AIFeaturesSection() {
         )}
 
         <div className="mt-10 grid gap-6 md:grid-cols-2 items-start">
-          {data?.models.map((model) => {
+          {[...(data?.models ?? [])]
+            // Serving models first; a withdrawn model is listed, not leading.
+            // Among serving ones, validation-stage after the rest.
+            .sort(
+              (a, b) =>
+                Number(b.enabled) - Number(a.enabled) ||
+                Number(a.status === "VALIDATION") - Number(b.status === "VALIDATION"),
+            )
+            .map((model) => {
             const sentences = model.evaluation ? toSentences(model.evaluation.caveats) : [];
 
             return (
@@ -207,41 +215,62 @@ export default function AIFeaturesSection() {
                     </div>
 
                     {/* ── Caveats, as a readable list ── */}
-                    {sentences.length > 0 && (
-                      <details open className="group px-6 pt-4 pb-6">
-                        <summary className="flex items-center gap-2 cursor-pointer list-none select-none text-[11px] font-semibold uppercase tracking-wide text-amber-400/90 hover:text-amber-300 transition-colors">
-                          <AlertTriangle className="w-3.5 h-3.5" />
-                          Limitations
-                          <span className="text-slate-400 font-normal normal-case tracking-normal">
-                            ({sentences.length})
+                    {sentences.length > 0 && (() => {
+                      // Hard limits are always on screen; only the remaining
+                      // caveats fold away. With every caveat expanded the cards
+                      // ran to several screens, and a wall of equal-weight text
+                      // buries exactly the sentences a reader must not miss.
+                      const critical = sentences.filter((x) => HARD_LIMIT.test(x));
+                      const other = sentences.filter((x) => !HARD_LIMIT.test(x));
+                      const item = (sentence: string, isCritical: boolean, key: number) => (
+                        <li key={key} className="flex gap-2.5">
+                          <span
+                            aria-hidden
+                            className={`mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full ${
+                              isCritical ? "bg-amber-400" : "bg-slate-600"
+                            }`}
+                          />
+                          <span
+                            className={`text-[13px] leading-relaxed ${
+                              isCritical ? "text-amber-100/90" : "text-slate-400"
+                            }`}
+                          >
+                            {sentence}
                           </span>
-                          <ChevronDown className="w-3.5 h-3.5 ml-auto text-slate-400 transition-transform group-open:rotate-180" />
-                        </summary>
-
-                        <ul className="mt-3 space-y-2.5">
-                          {sentences.map((sentence, index) => {
-                            const critical = HARD_LIMIT.test(sentence);
-                            return (
-                              <li key={index} className="flex gap-2.5">
-                                <span
-                                  aria-hidden
-                                  className={`mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full ${
-                                    critical ? "bg-amber-400" : "bg-slate-600"
-                                  }`}
-                                />
-                                <span
-                                  className={`text-[13px] leading-relaxed ${
-                                    critical ? "text-amber-100/90" : "text-slate-400"
-                                  }`}
-                                >
-                                  {sentence}
+                        </li>
+                      );
+                      return (
+                        <div className="px-6 pt-4 pb-6">
+                          <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-amber-400/90">
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            Limitations
+                            <span className="text-slate-400 font-normal normal-case tracking-normal">
+                              ({sentences.length})
+                            </span>
+                          </div>
+                          {critical.length > 0 && (
+                            <ul className="mt-3 space-y-2.5">
+                              {critical.map((x, i) => item(x, true, i))}
+                            </ul>
+                          )}
+                          {other.length > 0 && (
+                            // No hard limit among them: nothing to fold behind.
+                            <details open={critical.length === 0} className="group mt-3">
+                              <summary className="flex items-center gap-1.5 cursor-pointer list-none select-none text-[12px] text-slate-400 hover:text-slate-200 transition-colors">
+                                <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" />
+                                <span className="group-open:hidden">
+                                  Show {other.length} more {other.length === 1 ? "caveat" : "caveats"}
                                 </span>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </details>
-                    )}
+                                <span className="hidden group-open:inline">Hide other caveats</span>
+                              </summary>
+                              <ul className="mt-3 space-y-2.5">
+                                {other.map((x, i) => item(x, false, i))}
+                              </ul>
+                            </details>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </>
                 ) : (
                   <p className="px-6 py-6 text-sm text-slate-400">
