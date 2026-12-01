@@ -82,10 +82,10 @@ export default function DoctorReports({ user }: { user: any }) {
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'pending': return 'bg-yellow-100 text-yellow-800 border-yellow-300';
-      case 'reviewed': return 'bg-blue-100 text-blue-800 border-blue-300';
-      case 'completed': return 'bg-green-100 text-green-800 border-green-300';
-      default: return 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-600';
+      case 'pending': return 'bg-muted/60 text-foreground border-border';
+      case 'reviewed': return 'bg-muted/60 text-foreground border-border';
+      case 'completed': return 'bg-muted/60 text-foreground border-border';
+      default: return 'bg-muted text-foreground border-border';
     }
   };
 
@@ -93,42 +93,42 @@ export default function DoctorReports({ user }: { user: any }) {
     <div className="space-y-6">
       {/* Reports Summary */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card className="bg-slate-800 border-slate-600">
+        <Card className="bg-card border-border">
           <CardContent className="p-4 text-center">
-            <div className="text-2xl font-bold text-white">{displayReports.length}</div>
-            <div className="text-sm text-slate-300">Total Reports</div>
+            <div className="text-2xl font-bold text-foreground">{displayReports.length}</div>
+            <div className="text-sm text-muted-foreground">Total Reports</div>
           </CardContent>
         </Card>
-        <Card className="bg-slate-800 border-slate-600">
+        <Card className="bg-card border-border">
           <CardContent className="p-4 text-center">
-            <div className="text-2xl font-bold text-yellow-400">
+            <div className="text-2xl font-bold text-foreground">
               {displayReports.filter(r => r.status === 'pending').length}
             </div>
-            <div className="text-sm text-slate-300">Pending Review</div>
+            <div className="text-sm text-muted-foreground">Pending Review</div>
           </CardContent>
         </Card>
-        <Card className="bg-slate-800 border-slate-600">
+        <Card className="bg-card border-border">
           <CardContent className="p-4 text-center">
-            <div className="text-2xl font-bold text-green-400">
+            <div className="text-2xl font-bold text-foreground">
               {displayReports.filter(r => r.status === 'completed').length}
             </div>
-            <div className="text-sm text-slate-300">Completed</div>
+            <div className="text-sm text-muted-foreground">Completed</div>
           </CardContent>
         </Card>
-        <Card className="bg-slate-800 border-slate-600">
+        <Card className="bg-card border-border">
           <CardContent className="p-4 text-center">
             <div className="text-2xl font-bold text-red-400">
               {displayReports.filter(r => r.priority === 'urgent' || r.priority === 'high').length}
             </div>
-            <div className="text-sm text-slate-300">High Priority</div>
+            <div className="text-sm text-muted-foreground">High Priority</div>
           </CardContent>
         </Card>
       </div>
 
       {/* Reports List */}
-      <Card className="bg-slate-800 border-slate-600">
+      <Card className="bg-card border-border">
         <CardHeader>
-          <CardTitle className="flex items-center justify-between text-white">
+          <CardTitle className="flex items-center justify-between text-foreground">
             <div className="flex items-center gap-2">
               <FileText className="w-5 h-5" />
               Medical Reports
@@ -151,24 +151,24 @@ export default function DoctorReports({ user }: { user: any }) {
           {reportsLoading ? (
             <div className="space-y-4">
               {[1,2,3].map(i => (
-                <div key={i} className="h-32 bg-slate-700 rounded-lg animate-pulse"></div>
+                <div key={i} className="h-32 bg-muted rounded-lg animate-pulse"></div>
               ))}
             </div>
           ) : displayReports.length === 0 ? (
             <div className="text-center py-12">
-              <FileText className="w-12 h-12 mx-auto mb-4 text-slate-400" />
-              <p className="text-slate-400 font-medium mb-2">No reports available</p>
-              <p className="text-slate-500 text-sm">Reports will appear here when patients submit scans</p>
+              <FileText className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
+              <p className="text-muted-foreground font-medium mb-2">No reports available</p>
+              <p className="text-muted-foreground text-sm">Reports will appear here when patients submit scans</p>
             </div>
           ) : (
             <div>
               <div className="space-y-2">
                 {displayReports.slice(0, 3).map((report) => (
-                  <div key={report.id} className="p-3 bg-slate-700 border border-slate-600 rounded-lg">
+                  <div key={report.id} className="p-3 bg-muted border border-border rounded-lg">
                     <div className="flex justify-between items-center">
                       <div className="flex-1">
-                        <p className="font-medium text-white text-sm">{report.patientName}</p>
-                        <p className="text-xs text-slate-400">{report.scanType} • {new Date(report.submittedAt).toLocaleDateString()}</p>
+                        <p className="font-medium text-foreground text-sm">{report.patientName}</p>
+                        <p className="text-xs text-muted-foreground">{report.scanType} • {new Date(report.submittedAt).toLocaleDateString()}</p>
                       </div>
                       <div className="flex items-center gap-2">
                         <Badge className={`text-xs px-2 py-1 ${
@@ -183,7 +183,7 @@ export default function DoctorReports({ user }: { user: any }) {
                             size="sm" 
                             onClick={() => approveReportMutation.mutate({ reportId: report.id })}
                             disabled={approveReportMutation.isPending}
-                            className="bg-green-600 hover:bg-green-700 text-xs px-2 py-1 h-6"
+                            className="text-xs px-2 py-1 h-6"
                           >
                             <CheckCircle className="w-3 h-3 mr-1" />
                             Approve
@@ -196,11 +196,11 @@ export default function DoctorReports({ user }: { user: any }) {
               </div>
               
               {displayReports.length > 3 && (
-                <div className="mt-4 pt-3 border-t border-slate-600">
+                <div className="mt-4 pt-3 border-t border-border">
                   <Button 
                     variant="outline" 
                     size="sm" 
-                    className="w-full text-slate-300 border-slate-600 hover:bg-slate-700"
+                    className="w-full text-muted-foreground border-border hover:bg-muted"
                   >
                     View All {displayReports.length} Reports
                   </Button>

@@ -163,7 +163,7 @@ export default function SecuritySettingsDialog({ open, onOpenChange }: Props) {
   };
 
   const fieldClass =
-    'bg-slate-950 border-slate-800 text-white placeholder:text-slate-600 focus-visible:ring-cyan-500/40';
+    'bg-background border-border text-foreground placeholder:text-muted-foreground focus-visible:ring-cyan-500/40';
 
   return (
     <Dialog
@@ -173,31 +173,31 @@ export default function SecuritySettingsDialog({ open, onOpenChange }: Props) {
         onOpenChange(next);
       }}
     >
-      <DialogContent className="sm:max-w-lg bg-slate-900 border-slate-800 text-white max-h-[85vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-lg bg-background border-border text-foreground max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-cyan-400" />
             Account security
           </DialogTitle>
-          <DialogDescription className="text-slate-400">
+          <DialogDescription className="text-muted-foreground">
             A second factor means a stolen password is not enough to reach patient records.
           </DialogDescription>
         </DialogHeader>
 
         {isLoading ? (
-          <div className="flex items-center gap-2 py-8 text-slate-400">
+          <div className="flex items-center gap-2 py-8 text-muted-foreground">
             <Loader2 className="w-4 h-4 animate-spin" />
             Loading…
           </div>
         ) : !status ? (
-          <p className="py-8 text-slate-400">Could not read security settings.</p>
+          <p className="py-8 text-muted-foreground">Could not read security settings.</p>
         ) : (
           <div className="space-y-5">
             {/* ── Current state ── */}
-            <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-4 py-3">
+            <div className="flex items-center justify-between rounded-lg border border-border bg-slate-950/60 px-4 py-3">
               <div>
                 <p className="font-medium text-sm">Two-factor authentication</p>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <p className="text-xs text-muted-foreground mt-0.5">
                   {status.enabled
                     ? `Enabled${status.enrolledAt ? ` on ${new Date(status.enrolledAt).toLocaleDateString()}` : ''} · ${status.backupCodesRemaining} recovery codes left`
                     : 'Not set up'}
@@ -263,13 +263,13 @@ export default function SecuritySettingsDialog({ open, onOpenChange }: Props) {
               <div className="space-y-3">
                 <div>
                   <p className="text-sm font-medium">1. Save your recovery codes</p>
-                  <p className="text-xs text-slate-400 mt-1">
+                  <p className="text-xs text-muted-foreground mt-1">
                     These are shown once and cannot be retrieved later. Each works a single
                     time, and they are the only way in if you lose your phone.
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-sm">
+                <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-background p-3 font-mono text-sm">
                   {offer.backupCodes.map((code) => (
                     <span key={code} className="text-cyan-300 tracking-wide">
                       {code}
@@ -282,7 +282,7 @@ export default function SecuritySettingsDialog({ open, onOpenChange }: Props) {
                     type="button"
                     variant="outline"
                     onClick={copyCodes}
-                    className="flex-1 border-slate-700 text-slate-300 hover:bg-slate-800"
+                    className="flex-1 border-border text-muted-foreground hover:bg-card"
                   >
                     {copied ? (
                       <>
@@ -316,12 +316,12 @@ export default function SecuritySettingsDialog({ open, onOpenChange }: Props) {
               >
                 <div>
                   <p className="text-sm font-medium">2. Scan with your authenticator app</p>
-                  <p className="text-xs text-slate-400 mt-1">
+                  <p className="text-xs text-muted-foreground mt-1">
                     Google Authenticator, 1Password, Authy — any TOTP app.
                   </p>
                 </div>
 
-                <div className="flex justify-center rounded-lg border border-slate-800 bg-white p-3">
+                <div className="flex justify-center rounded-lg border border-border bg-card p-3">
                   <img
                     src={offer.qrDataUrl}
                     alt="QR code for two-factor authentication setup"
@@ -329,11 +329,11 @@ export default function SecuritySettingsDialog({ open, onOpenChange }: Props) {
                   />
                 </div>
 
-                <details className="text-xs text-slate-400">
-                  <summary className="cursor-pointer hover:text-slate-300">
+                <details className="text-xs text-muted-foreground">
+                  <summary className="cursor-pointer hover:text-muted-foreground">
                     Can't scan? Enter this key manually
                   </summary>
-                  <code className="mt-2 block break-all rounded bg-slate-950 p-2 text-cyan-300">
+                  <code className="mt-2 block break-all rounded bg-background p-2 text-cyan-300">
                     {new URL(offer.otpauthUrl.replace('otpauth://', 'https://')).searchParams.get(
                       'secret'
                     )}
@@ -341,7 +341,7 @@ export default function SecuritySettingsDialog({ open, onOpenChange }: Props) {
                 </details>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="mfa-verify-token" className="text-sm text-slate-300">
+                  <Label htmlFor="mfa-verify-token" className="text-sm text-muted-foreground">
                     3. Enter the 6-digit code it shows
                   </Label>
                   <Input
@@ -376,7 +376,7 @@ export default function SecuritySettingsDialog({ open, onOpenChange }: Props) {
             {/* ── Disabling ── */}
             {status.enabled && (
               <form
-                className="space-y-3 border-t border-slate-800 pt-4"
+                className="space-y-3 border-t border-border pt-4"
                 onSubmit={(event) => {
                   event.preventDefault();
                   if (disableToken.trim() && !disableMutation.isPending) {
@@ -386,7 +386,7 @@ export default function SecuritySettingsDialog({ open, onOpenChange }: Props) {
               >
                 <div>
                   <p className="text-sm font-medium">Turn it off</p>
-                  <p className="text-xs text-slate-400 mt-1">
+                  <p className="text-xs text-muted-foreground mt-1">
                     A current code is required. Being signed in is not enough — otherwise a
                     stolen session could remove the control that exists to make a stolen
                     session insufficient.

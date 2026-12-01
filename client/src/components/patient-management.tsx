@@ -153,13 +153,13 @@ export default function PatientManagement() {
 
   const getStatusColor = (risk: string | null) => {
     switch ((risk ?? '').toLowerCase()) {
-      case 'critical': return 'bg-red-100 text-red-800';
-      case 'high': return 'bg-orange-100 text-orange-800';
-      case 'medium': return 'bg-yellow-100 text-yellow-800';
-      case 'low': return 'bg-green-100 text-green-800';
+      case 'critical': return 'bg-muted/60 text-red-800';
+      case 'high': return 'bg-muted/60 text-foreground';
+      case 'medium': return 'bg-muted/60 text-foreground';
+      case 'low': return 'bg-muted/60 text-foreground';
       // No 'stable' case: nothing produces that value any more, and a blue
       // "STABLE" pill was the most reassuring thing on this screen.
-      default: return 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200';
+      default: return 'bg-muted text-foreground';
     }
   };
 
@@ -170,7 +170,7 @@ export default function PatientManagement() {
       case 'medium': return 'bg-yellow-500';
       case 'low': return 'bg-green-500';
       // Grey, not green. An unassessed scan is not a low-risk one.
-      default: return 'bg-slate-50 dark:bg-slate-8000';
+      default: return 'bg-slate-500';
     }
   };
 
@@ -188,81 +188,81 @@ export default function PatientManagement() {
 
   return (
     <div className="space-y-6">
-      <Card className="bg-slate-800 border-slate-600">
+      <Card className="bg-card border-border">
         <CardHeader>
           <div className="flex items-center justify-between">
-            <CardTitle className="text-white flex items-center">
+            <CardTitle className="text-foreground flex items-center">
               <Users className="w-5 h-5 mr-2" />
               Patient Management
             </CardTitle>
             <div className="flex items-center space-x-2">
               <div className="flex items-center space-x-2">
-                <Search className="w-4 h-4 text-slate-400" />
+                <Search className="w-4 h-4 text-muted-foreground" />
                 <Input
                   placeholder="Search patients..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-64 bg-slate-700 border-slate-600 text-white"
+                  className="w-64 bg-muted border-border text-foreground"
                 />
               </div>
               <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
                 <DialogTrigger asChild>
-                  <Button className="bg-blue-600 hover:bg-blue-700">
+                  <Button className="">
                     <Plus className="w-4 h-4 mr-2" />
                     Add Patient
                   </Button>
                 </DialogTrigger>
-                <DialogContent aria-describedby={undefined} className="bg-slate-800 border-slate-600">
+                <DialogContent aria-describedby={undefined} className="bg-card border-border">
                   <DialogHeader>
-                    <DialogTitle className="text-white">Add New Patient</DialogTitle>
+                    <DialogTitle className="text-foreground">Add New Patient</DialogTitle>
                   </DialogHeader>
                   <div className="space-y-4">
                     <div>
-                      <Label className="text-white">Full Name</Label>
+                      <Label className="text-foreground">Full Name</Label>
                       <Input
                         value={newPatient.name}
                         onChange={(e) => setNewPatient({ ...newPatient, name: e.target.value })}
                         placeholder="Enter patient name"
-                        className="bg-slate-700 border-slate-600 text-white"
+                        className="bg-muted border-border text-foreground"
                       />
                     </div>
                     <div>
-                      <Label className="text-white">Email</Label>
+                      <Label className="text-foreground">Email</Label>
                       <Input
                         type="email"
                         value={newPatient.email}
                         onChange={(e) => setNewPatient({ ...newPatient, email: e.target.value })}
                         placeholder="Enter email address"
-                        className="bg-slate-700 border-slate-600 text-white"
+                        className="bg-muted border-border text-foreground"
                       />
                     </div>
                     <div>
-                      <Label className="text-white">Phone</Label>
+                      <Label className="text-foreground">Phone</Label>
                       <Input
                         value={newPatient.phone}
                         onChange={(e) => setNewPatient({ ...newPatient, phone: e.target.value })}
                         placeholder="Enter phone number"
-                        className="bg-slate-700 border-slate-600 text-white"
+                        className="bg-muted border-border text-foreground"
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-4">
                       <div>
-                        <Label className="text-white">Age</Label>
+                        <Label className="text-foreground">Age</Label>
                         <Input
                           type="number"
                           value={newPatient.age}
                           onChange={(e) => setNewPatient({ ...newPatient, age: e.target.value })}
                           placeholder="Age"
-                          className="bg-slate-700 border-slate-600 text-white"
+                          className="bg-muted border-border text-foreground"
                         />
                       </div>
                       <div>
-                        <Label className="text-white">Gender</Label>
+                        <Label className="text-foreground">Gender</Label>
                         <Select value={newPatient.gender} onValueChange={(value) => setNewPatient({ ...newPatient, gender: value })}>
-                          <SelectTrigger className="bg-slate-700 border-slate-600 text-white">
+                          <SelectTrigger className="bg-muted border-border text-foreground">
                             <SelectValue placeholder="Select gender" />
                           </SelectTrigger>
-                          <SelectContent className="bg-slate-700 border-slate-600">
+                          <SelectContent className="bg-muted border-border">
                             <SelectItem value="Male">Male</SelectItem>
                             <SelectItem value="Female">Female</SelectItem>
                             <SelectItem value="Other">Other</SelectItem>
@@ -274,14 +274,14 @@ export default function PatientManagement() {
                       <Button
                         variant="outline"
                         onClick={() => setIsAddDialogOpen(false)}
-                        className="border-slate-600 text-slate-300"
+                        className="border-border text-muted-foreground"
                       >
                         Cancel
                       </Button>
                       <Button
                         onClick={() => addPatientMutation.mutate(newPatient)}
                         disabled={!newPatient.name || !newPatient.email || addPatientMutation.isPending}
-                        className="bg-blue-600 hover:bg-blue-700"
+                        className=""
                       >
                         {addPatientMutation.isPending ? 'Adding...' : 'Add Patient'}
                       </Button>
@@ -296,7 +296,7 @@ export default function PatientManagement() {
           {isLoading ? (
             <div className="space-y-4">
               {[1,2,3,4].map(i => (
-                <div key={i} className="h-20 bg-slate-700 rounded animate-pulse"></div>
+                <div key={i} className="h-20 bg-muted rounded animate-pulse"></div>
               ))}
             </div>
           ) : error ? (
@@ -306,25 +306,25 @@ export default function PatientManagement() {
             </div>
           ) : filteredPatients.length === 0 ? (
             <div className="text-center py-8">
-              <Users className="w-16 h-16 mx-auto mb-4 text-slate-600" />
-              <p className="text-slate-400 mb-4">No patients found</p>
-              <Button onClick={() => setIsAddDialogOpen(true)} className="bg-blue-600 hover:bg-blue-700">
+              <Users className="w-16 h-16 mx-auto mb-4 text-muted-foreground" />
+              <p className="text-muted-foreground mb-4">No patients found</p>
+              <Button onClick={() => setIsAddDialogOpen(true)} className="">
                 Add First Patient
               </Button>
             </div>
           ) : (
             <div className="space-y-4">
               {filteredPatients.map((patient: Patient) => (
-                <Card key={patient.id} className="bg-slate-700 border-slate-600 hover:border-slate-500 transition-colors">
+                <Card key={patient.id} className="bg-muted border-border hover:border-border transition-colors">
                   <CardContent className="p-4">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center space-x-4">
-                        <div className="w-12 h-12 bg-slate-600 rounded-full flex items-center justify-center">
-                          <Users className="w-6 h-6 text-slate-300" />
+                        <div className="w-12 h-12 bg-muted rounded-full flex items-center justify-center">
+                          <Users className="w-6 h-6 text-muted-foreground" />
                         </div>
                         <div>
-                          <h4 className="font-medium text-white">{patient.name}</h4>
-                          <div className="flex items-center space-x-4 text-sm text-slate-400">
+                          <h4 className="font-medium text-foreground">{patient.name}</h4>
+                          <div className="flex items-center space-x-4 text-sm text-muted-foreground">
                             <span className="flex items-center">
                               <Mail className="w-3 h-3 mr-1" />
                               {patient.email}
@@ -342,9 +342,9 @@ export default function PatientManagement() {
                             </span>
                           </div>
                           <div className="flex items-center space-x-2 mt-1">
-                            <span className="text-xs text-slate-500">Last visit: {formatDate(patient.lastVisit)}</span>
-                            <span className="text-xs text-slate-500">•</span>
-                            <span className="text-xs text-slate-500">{patient.scanCount} scans on file</span>
+                            <span className="text-xs text-muted-foreground">Last visit: {formatDate(patient.lastVisit)}</span>
+                            <span className="text-xs text-muted-foreground">•</span>
+                            <span className="text-xs text-muted-foreground">{patient.scanCount} scans on file</span>
                           </div>
                         </div>
                       </div>
@@ -357,7 +357,7 @@ export default function PatientManagement() {
                           </Badge>
                           <div className="flex items-center mt-1">
                             <div className={`w-2 h-2 rounded-full ${getRiskColor(patient.highestScanRisk)} mr-1`}></div>
-                            <span className="text-xs text-slate-400">
+                            <span className="text-xs text-muted-foreground">
                               {patient.pendingScans > 0
                                 ? `${patient.pendingScans} awaiting a read`
                                 : 'nothing queued'}
@@ -369,7 +369,7 @@ export default function PatientManagement() {
                             variant="outline"
                             size="sm"
                             onClick={() => setSelectedPatient(patient)}
-                            className="border-slate-600 text-slate-300 hover:bg-slate-600"
+                            className="border-border text-muted-foreground hover:bg-muted"
                           >
                             <Eye className="w-4 h-4 mr-1" />
                             View
@@ -378,7 +378,7 @@ export default function PatientManagement() {
                             variant="outline"
                             size="sm"
                             onClick={() => setEditingPatient(patient)}
-                            className="border-slate-600 text-slate-300 hover:bg-slate-600"
+                            className="border-border text-muted-foreground hover:bg-muted"
                           >
                             <Edit className="w-4 h-4" />
                           </Button>
@@ -408,9 +408,9 @@ export default function PatientManagement() {
       {/* Patient Details Modal */}
       {selectedPatient && (
         <Dialog open={!!selectedPatient} onOpenChange={() => setSelectedPatient(null)}>
-          <DialogContent aria-describedby={undefined} className="bg-slate-800 border-slate-600 max-w-4xl max-h-[90vh] overflow-y-auto">
+          <DialogContent aria-describedby={undefined} className="bg-card border-border max-w-4xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle className="text-white flex items-center">
+              <DialogTitle className="text-foreground flex items-center">
                 <Users className="w-5 h-5 mr-2" />
                 {selectedPatient.name} - Patient Details
               </DialogTitle>
@@ -425,28 +425,28 @@ export default function PatientManagement() {
               <TabsContent value="overview" className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <Label className="text-slate-400">Email</Label>
-                    <p className="text-white">{selectedPatient.email}</p>
+                    <Label className="text-muted-foreground">Email</Label>
+                    <p className="text-foreground">{selectedPatient.email}</p>
                   </div>
                   <div>
-                    <Label className="text-slate-400">Phone</Label>
-                    <p className="text-white">{selectedPatient.phone || 'Not provided'}</p>
+                    <Label className="text-muted-foreground">Phone</Label>
+                    <p className="text-foreground">{selectedPatient.phone || 'Not provided'}</p>
                   </div>
                   <div>
-                    <Label className="text-slate-400">Age</Label>
-                    <p className="text-white">{selectedPatient.age} years</p>
+                    <Label className="text-muted-foreground">Age</Label>
+                    <p className="text-foreground">{selectedPatient.age} years</p>
                   </div>
                   <div>
-                    <Label className="text-slate-400">Gender</Label>
-                    <p className="text-white">{selectedPatient.gender}</p>
+                    <Label className="text-muted-foreground">Gender</Label>
+                    <p className="text-foreground">{selectedPatient.gender}</p>
                   </div>
                   <div>
-                    <Label className="text-slate-400">Last Visit</Label>
-                    <p className="text-white">{formatDate(selectedPatient.lastVisit)}</p>
+                    <Label className="text-muted-foreground">Last Visit</Label>
+                    <p className="text-foreground">{formatDate(selectedPatient.lastVisit)}</p>
                   </div>
                   <div>
-                    <Label className="text-slate-400">Scans On File</Label>
-                    <p className="text-white">
+                    <Label className="text-muted-foreground">Scans On File</Label>
+                    <p className="text-foreground">
                       {selectedPatient.scanCount}
                       {selectedPatient.pendingScans > 0 &&
                         ` (${selectedPatient.pendingScans} awaiting a read)`}
@@ -462,25 +462,25 @@ export default function PatientManagement() {
                 */}
                 <div className="flex items-center space-x-4">
                   <div>
-                    <Label className="text-slate-400">Highest Scan Finding</Label>
+                    <Label className="text-muted-foreground">Highest Scan Finding</Label>
                     <Badge className={getStatusColor(selectedPatient.highestScanRisk)}>
                       {orUnrecorded(selectedPatient.highestScanRisk)}
                     </Badge>
                     {selectedPatient.highestScanRiskAt && (
-                      <p className="text-xs text-slate-500 mt-1">
+                      <p className="text-xs text-muted-foreground mt-1">
                         from a scan on {formatDate(selectedPatient.highestScanRiskAt)}
                       </p>
                     )}
                   </div>
                   <div>
-                    <Label className="text-slate-400">Next Appointment</Label>
+                    <Label className="text-muted-foreground">Next Appointment</Label>
                     <div className="flex items-center">
                       <div className={`w-3 h-3 rounded-full ${getRiskColor(selectedPatient.highestScanRisk)} mr-2`}></div>
-                      <span className="text-white">{formatDate(selectedPatient.nextAppointment)}</span>
+                      <span className="text-foreground">{formatDate(selectedPatient.nextAppointment)}</span>
                     </div>
                   </div>
                 </div>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   A scan finding is the risk band a model assigned to one image. It is
                   not an assessment of the patient, and every result requires a
                   clinician's sign-off.
@@ -488,15 +488,15 @@ export default function PatientManagement() {
               </TabsContent>
               
               <TabsContent value="history" className="space-y-4">
-                <Card className="bg-slate-700 border-slate-600">
+                <Card className="bg-muted border-border">
                   <CardHeader>
-                    <CardTitle className="text-white">Medical History</CardTitle>
+                    <CardTitle className="text-foreground">Medical History</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="text-center py-8">
-                      <FileText className="w-16 h-16 mx-auto mb-4 text-slate-600" />
-                      <p className="text-slate-400 mb-4">No medical history available</p>
-                      <p className="text-slate-500 text-sm">Medical history will appear here once patient data is entered</p>
+                      <FileText className="w-16 h-16 mx-auto mb-4 text-muted-foreground" />
+                      <p className="text-muted-foreground mb-4">No medical history available</p>
+                      <p className="text-muted-foreground text-sm">Medical history will appear here once patient data is entered</p>
                     </div>
                   </CardContent>
                 </Card>
@@ -504,26 +504,26 @@ export default function PatientManagement() {
               
               
               <TabsContent value="schedule" className="space-y-4">
-                <Card className="bg-slate-700 border-slate-600">
+                <Card className="bg-muted border-border">
                   <CardHeader>
-                    <CardTitle className="text-white">Schedule Appointment</CardTitle>
+                    <CardTitle className="text-foreground">Schedule Appointment</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="grid grid-cols-2 gap-4">
                       <div>
-                        <Label className="text-white">Date</Label>
+                        <Label className="text-foreground">Date</Label>
                         <Input
                           type="date"
                           value={appointmentForm.date}
                           onChange={(e) => setAppointmentForm({...appointmentForm, date: e.target.value})}
-                          className="bg-slate-600 border-slate-500 text-white"
+                          className="bg-muted border-border text-foreground"
                           min={new Date().toISOString().split('T')[0]}
                         />
                       </div>
                       <div>
-                        <Label className="text-white">Time</Label>
+                        <Label className="text-foreground">Time</Label>
                         <Select value={appointmentForm.time} onValueChange={(value) => setAppointmentForm({...appointmentForm, time: value})}>
-                          <SelectTrigger className="bg-slate-600 border-slate-500 text-white">
+                          <SelectTrigger className="bg-muted border-border text-foreground">
                             <SelectValue placeholder="Select time" />
                           </SelectTrigger>
                           <SelectContent>
@@ -538,9 +538,9 @@ export default function PatientManagement() {
                       </div>
                     </div>
                     <div>
-                      <Label className="text-white">Appointment Type</Label>
+                      <Label className="text-foreground">Appointment Type</Label>
                       <Select value={appointmentForm.type} onValueChange={(value) => setAppointmentForm({...appointmentForm, type: value})}>
-                        <SelectTrigger className="bg-slate-600 border-slate-500 text-white">
+                        <SelectTrigger className="bg-muted border-border text-foreground">
                           <SelectValue placeholder="Select type" />
                         </SelectTrigger>
                         <SelectContent>
@@ -552,19 +552,19 @@ export default function PatientManagement() {
                       </Select>
                     </div>
                     <div>
-                      <Label className="text-white">Notes</Label>
+                      <Label className="text-foreground">Notes</Label>
                       <Textarea
                         value={appointmentForm.notes}
                         onChange={(e) => setAppointmentForm({...appointmentForm, notes: e.target.value})}
                         placeholder="Additional notes or reason for visit..."
-                        className="bg-slate-600 border-slate-500 text-white"
+                        className="bg-muted border-border text-foreground"
                         rows={3}
                       />
                     </div>
                     <Button
                       onClick={() => scheduleAppointmentMutation.mutate({ patientId: selectedPatient.id, appointmentData: appointmentForm })}
                       disabled={!appointmentForm.date || !appointmentForm.time || !appointmentForm.type || scheduleAppointmentMutation.isPending}
-                      className="w-full bg-blue-600 hover:bg-blue-700"
+                      className="w-full"
                     >
                       {scheduleAppointmentMutation.isPending ? 'Scheduling...' : 'Schedule Appointment'}
                     </Button>
@@ -579,39 +579,39 @@ export default function PatientManagement() {
       {/* Edit Patient Dialog */}
       {editingPatient && (
         <Dialog open={!!editingPatient} onOpenChange={() => setEditingPatient(null)}>
-          <DialogContent aria-describedby={undefined} className="bg-slate-800 border-slate-600">
+          <DialogContent aria-describedby={undefined} className="bg-card border-border">
             <DialogHeader>
-              <DialogTitle className="text-white">Edit Patient</DialogTitle>
+              <DialogTitle className="text-foreground">Edit Patient</DialogTitle>
             </DialogHeader>
             <div className="space-y-4">
               <div>
-                <Label className="text-white">Full Name</Label>
+                <Label className="text-foreground">Full Name</Label>
                 <Input
                   value={editingPatient.name}
                   onChange={(e) => setEditingPatient({ ...editingPatient, name: e.target.value })}
-                  className="bg-slate-700 border-slate-600 text-white"
+                  className="bg-muted border-border text-foreground"
                 />
               </div>
               <div>
-                <Label className="text-white">Email</Label>
+                <Label className="text-foreground">Email</Label>
                 <Input
                   type="email"
                   value={editingPatient.email}
                   onChange={(e) => setEditingPatient({ ...editingPatient, email: e.target.value })}
-                  className="bg-slate-700 border-slate-600 text-white"
+                  className="bg-muted border-border text-foreground"
                 />
               </div>
               <div>
-                <Label className="text-white">Phone</Label>
+                <Label className="text-foreground">Phone</Label>
                 <Input
                   value={editingPatient.phone || ''}
                   onChange={(e) => setEditingPatient({ ...editingPatient, phone: e.target.value })}
-                  className="bg-slate-700 border-slate-600 text-white"
+                  className="bg-muted border-border text-foreground"
                 />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <Label className="text-white">Age</Label>
+                  <Label className="text-foreground">Age</Label>
                   <Input
                     type="number"
                     // Empty, not 0, when no age is recorded: a blank field invites
@@ -624,19 +624,19 @@ export default function PatientManagement() {
                         age: Number.isInteger(parsed) ? parsed : null,
                       });
                     }}
-                    className="bg-slate-700 border-slate-600 text-white"
+                    className="bg-muted border-border text-foreground"
                   />
                 </div>
                 <div>
-                  <Label className="text-white">Gender</Label>
+                  <Label className="text-foreground">Gender</Label>
                   <Select
                     value={editingPatient.gender ?? undefined}
                     onValueChange={(value) => setEditingPatient({ ...editingPatient, gender: value })}
                   >
-                    <SelectTrigger className="bg-slate-700 border-slate-600 text-white">
+                    <SelectTrigger className="bg-muted border-border text-foreground">
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent className="bg-slate-700 border-slate-600">
+                    <SelectContent className="bg-muted border-border">
                       <SelectItem value="Male">Male</SelectItem>
                       <SelectItem value="Female">Female</SelectItem>
                       <SelectItem value="Other">Other</SelectItem>
@@ -648,7 +648,7 @@ export default function PatientManagement() {
                 <Button
                   variant="outline"
                   onClick={() => setEditingPatient(null)}
-                  className="border-slate-600 text-slate-300"
+                  className="border-border text-muted-foreground"
                 >
                   Cancel
                 </Button>
@@ -658,7 +658,7 @@ export default function PatientManagement() {
                     toast({ title: 'Success', description: 'Patient updated successfully' });
                     setEditingPatient(null);
                   }}
-                  className="bg-blue-600 hover:bg-blue-700"
+                  className=""
                 >
                   Save Changes
                 </Button>

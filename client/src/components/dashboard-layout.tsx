@@ -25,7 +25,8 @@ import {
   MessageSquare,
   Eye
 } from "lucide-react";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { PortalShell, type PortalNavGroup } from "./portal/portal-shell";
+import { StatTile, Panel, EmptyState, formatStat } from "./portal/stat-tile";
 import AIScanSimulator from "./ai-scan-simulator-fixed";
 import SecuritySettingsDialog from "./security-settings-dialog";
 import OfflineScanQueue from "./offline-scan-queue";
@@ -107,70 +108,6 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
   const [activeTab, setActiveTab] = useState("overview");
   const [securityOpen, setSecurityOpen] = useState(false);
 
-  const roleConfig = {
-    admin: {
-      icon: Shield,
-      title: "Administrator Dashboard",
-      color: "bg-red-600",
-      tabs: ["overview", "analytics", "users", "system"]
-    },
-    radiologist: {
-      icon: Brain,
-      title: "Radiologist Interface",
-      color: "bg-purple-600",
-      /**
-       * "appointments" is gone, for the reason "debug" went from the doctor's
-       * list: it rendered a tab and no panel.
-       *
-       * The only two <TabsContent value="appointments"> in this file are gated
-       * on user.role === 'patient' and user.role === 'doctor', so a radiologist
-       * clicking Appointments got an empty page under a heading.
-       *
-       * It is not an oversight that can be fixed by adding a panel, either.
-       * An appointment row has patient_id and doctor_id and no radiologist
-       * column, and there is no /api/radiologist/appointments endpoint --
-       * there is nothing for the tab to show. A radiologist reads scans; the
-       * diary belongs to the referring clinician.
-       */
-      tabs: ["overview", "scans", "lung-nodule", "google-ai"]
-    },
-    doctor: {
-      icon: Stethoscope,
-      title: "Doctor Portal",
-      color: "bg-blue-600",
-      /**
-       * "debug" is gone. It was listed, it rendered a tab with an icon and a
-       * label, and there was no <TabsContent value="debug"> anywhere — so a
-       * clinician clicking it got a blank page. A developer tab on a clinical
-       * portal is the wrong thing to ship even when it does work.
-       */
-      tabs: ["overview", "patients", "reports", "appointments", "schedule", "lung-nodule", "google-ai"]
-    },
-    patient: {
-      icon: User,
-      title: "Patient Portal",
-      color: "bg-green-600",
-      /**
-       * "blood-tests" is gone from this list, and BloodTestAnalyzer with it.
-       *
-       * That tab ran a cancer risk calculation entirely in the browser. There
-       * was no endpoint behind it and no model: it added hand-written weights
-       * per marker (`riskScore += cea > 10 ? 30 : 15`), bucketed the total into
-       * low / medium / high / critical, and rendered findings reading
-       * "Strongly indicates ovarian or pancreatic cancer" and "Highly
-       * suspicious for pancreatic cancer".
-       *
-       * Nobody measured those thresholds or those weights. A patient entering
-       * their own tumour-marker values got a cancer-type determination out of
-       * arithmetic that had never been evaluated against anything — on the
-       * patient's own portal, with no clinician between them and it.
-       */
-      tabs: ["overview", "scan", "results", "appointments", "questionnaire", "skin-scanner"]
-    }
-  };
-
-  const config = roleConfig[user.role as keyof typeof roleConfig] || roleConfig.patient;
-  const IconComponent = config.icon;
 
   // Fetch real-time stats based on user role
   const { data: statsData, isLoading: statsLoading, error: statsError } = useQuery({
@@ -223,436 +160,231 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
     refetchOnWindowFocus: false
   });
 
-  const renderOverview = () => {
-    const statsConfig = {
-      admin: [
-        { label: "Total Users", key: "totalUsers", icon: Users, color: "text-blue-400" },
-        { label: "Active Scans", key: "activeScans", icon: Activity, color: "text-green-400" },
-        { label: "System Uptime", key: "systemUptime", icon: TrendingUp, color: "text-purple-400" },
-        // Not accuracy. The server computes this as the mean of scan
-        // aiConfidence, which says how sure the model was, not how often it was
-        // right — a model can be confidently wrong. Measured accuracy lives in
-        // the model performance panel, sourced from /api/models/cards.
-        { label: "Mean AI Confidence", key: "aiAccuracy", icon: Brain, color: "text-cyan-400" }
-      ],
-      radiologist: [
-        { label: "Pending Reviews", key: "pendingReviews", icon: FileText, color: "text-orange-400" },
-        { label: "Completed Today", key: "completedToday", icon: Calendar, color: "text-green-400" },
-        // Renamed to match the endpoint and to stop reading as accuracy.
-        { label: "Mean AI Confidence", key: "meanAiConfidencePct", icon: Brain, color: "text-purple-400" },
-        // Measured from reviewed_at. Replaces `avgReviewTime`, a server literal.
-        { label: "Median Review Time", key: "medianReviewHours", icon: Clock, color: "text-blue-400" }
-      ],
-      doctor: [
-        { label: "Active Patients", key: "activePatients", icon: Users, color: "text-blue-400" },
-        { label: "Today's Appointments", key: "todaysAppointments", icon: Calendar, color: "text-green-400" },
-        { label: "Pending Reports", key: "pendingReports", icon: FileText, color: "text-orange-400" },
-        { label: "Critical Cases", key: "criticalCases", icon: Heart, color: "text-red-400" }
-      ],
-      /**
-       * A patient's tiles.
-       *
-       * "Health Score" is gone. The server computed it as the share of the
-       * patient's scans whose `result` text did not contain the substring
-       * "abnormal", bucketed into Good / Fair / Needs Attention, and defaulted to
-       * "Good" for a patient with no scans at all. Results are written as
-       * "Lung Cancer detected - high risk", which contains no such substring — so
-       * a patient whose scan had just been flagged for malignancy was shown a
-       * green "Good" here. The endpoint now returns healthScore: null and this
-       * platform does not attempt to score anyone's health.
-       *
-       * "Health Insights" is gone too: the endpoint never returned a
-       * `healthInsights` field, so the tile always rendered a dash.
-       */
-      patient: [
-        { label: "Completed Scans", key: "completedScans", icon: Activity, color: "text-green-400" },
-        { label: "Pending Results", key: "pendingResults", icon: Clock, color: "text-orange-400" },
-        { label: "Flagged For Review", key: "flaggedForReview", icon: Heart, color: "text-orange-400" }
-      ]
-    };
+  /**
+   * Each role's sections, grouped by task. Removed earlier and not to come
+   * back: the radiologist's "appointments" (no panel, no data: an appointment
+   * has no radiologist), the doctor's "debug" (no panel), and the patient's
+   * "blood-tests" (a browser-side risk score from hand-written weights that
+   * named cancer types; never measured against anything).
+   *
+   * "Google AI" is now "Analyse a scan". It was named after a vendor; the tool
+   * posts to /api/scans/analyze, which runs this project's own models.
+   */
+  const NAV: Record<string, PortalNavGroup[]> = {
+    patient: [
+      {
+        items: [
+          { id: 'overview', label: 'Home', icon: BarChart3,
+            description: 'Your scans, results and appointments at a glance. Every result is reviewed by a clinician before it is final.' },
+          { id: 'scan', label: 'Upload a scan', icon: Upload,
+            description: 'Upload an image for a clinician to review. Where a validated model exists it gives a pre-analysis first; where none does, the scan goes straight to a clinician.' },
+          { id: 'results', label: 'My results', icon: FileText,
+            description: 'Your scans and what has been found, including the clinician’s review.' },
+          { id: 'appointments', label: 'Appointments', icon: Calendar,
+            description: 'Book, reschedule or cancel an appointment.' },
+        ],
+      },
+      {
+        label: 'Tools',
+        items: [
+          { id: 'questionnaire', label: 'Risk questionnaire', icon: Heart,
+            description: 'Answer questions about history and lifestyle to share with your clinician.' },
+          { id: 'skin-scanner', label: 'Skin camera check', icon: Eye,
+            description: 'Check that a photo of a skin lesion is usable before you upload it.' },
+        ],
+      },
+    ],
+    doctor: [
+      {
+        items: [
+          { id: 'overview', label: 'Home', icon: BarChart3,
+            description: 'What needs your attention today.' },
+          { id: 'patients', label: 'Patients', icon: Users,
+            description: 'Patients in your care.' },
+          { id: 'reports', label: 'Reports', icon: FileText,
+            description: 'Scans waiting for your report, and reports you have signed.' },
+          { id: 'appointments', label: 'Appointments', icon: Calendar,
+            description: 'Your diary.' },
+          { id: 'schedule', label: 'Book an appointment', icon: Clock,
+            description: 'Book a patient from your panel into your diary.' },
+        ],
+      },
+      {
+        label: 'Analysis tools',
+        items: [
+          { id: 'google-ai', label: 'Analyse a scan', icon: Brain,
+            description: 'Upload an image for a model pre-analysis. The result is decision support for your review, never a diagnosis.' },
+          { id: 'lung-nodule', label: 'Lung nodule', icon: Activity,
+            description: 'Mark a nodule on a CT slice (DICOM) for characterisation. Research and internal validation only.' },
+        ],
+      },
+    ],
+    radiologist: [
+      {
+        items: [
+          { id: 'overview', label: 'Workstation', icon: BarChart3,
+            description: 'Your reading queue at a glance.' },
+          { id: 'scans', label: 'Reading queue', icon: FileText, badge: statsData?.pendingReviews ?? null,
+            description: 'Scans waiting for review, most urgent first. Agree, disagree or override the model, then sign off.' },
+          { id: 'completed', label: 'Completed', icon: Calendar,
+            description: 'Scans you have reported.' },
+          { id: 'outcomes', label: 'Outcomes', icon: TrendingUp,
+            description: 'Record what was confirmed. This is what turns model outputs into measured performance.' },
+        ],
+      },
+      {
+        label: 'Analysis tools',
+        items: [
+          { id: 'google-ai', label: 'Analyse a scan', icon: Brain,
+            description: 'Upload an image for a model pre-analysis. The result is decision support for your review, never a diagnosis.' },
+          { id: 'lung-nodule', label: 'Lung nodule', icon: Activity,
+            description: 'Mark a nodule on a CT slice (DICOM) for characterisation. Research and internal validation only.' },
+        ],
+      },
+    ],
+    admin: [
+      {
+        items: [
+          { id: 'overview', label: 'Home', icon: BarChart3,
+            description: 'System health, model status and recent activity.' },
+          { id: 'analytics', label: 'Analytics', icon: TrendingUp,
+            description: 'Usage and model performance, read from the database.' },
+          { id: 'users', label: 'Users', icon: Users,
+            description: 'Accounts, roles and MFA enrolment.' },
+          { id: 'system', label: 'System', icon: Shield,
+            description: 'Services, storage, encryption and the audit trail.' },
+        ],
+      },
+    ],
+  };
+  const navGroups = NAV[user.role] ?? NAV.patient;
+  const config = { tabs: navGroups.flatMap((g) => g.items.map((i) => i.id)) };
 
-    if (statsLoading) {
-      return (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {[1,2,3,4].map((index) => (
-              <Card key={index} className="bg-slate-800 border-slate-600">
-                <CardContent className="p-6">
-                  <div className="flex items-center justify-between">
-                    <div className="space-y-2 flex-1">
-                      <div className="h-4 bg-slate-600 rounded animate-pulse w-3/4"></div>
-                      <div className="h-8 bg-slate-600 rounded animate-pulse w-1/2"></div>
-                    </div>
-                    <div className="w-12 h-12 bg-slate-700 rounded-lg animate-pulse"></div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-          <Card className="bg-slate-800 border-slate-600">
-            <CardHeader>
-              <div className="h-6 bg-slate-600 rounded animate-pulse w-1/4"></div>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                {[1,2,3].map(i => (
-                  <div key={i} className="h-12 bg-slate-700 rounded animate-pulse"></div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      );
-    }
+  /**
+   * The patient's home. Only patients use it now: every clinical role's
+   * overview is its own dashboard component.
+   *
+   * "Health Score" and "Health Insights" stay gone (see git history: one was a
+   * substring search defaulting to "Good", the other never had data). The
+   * old screen's tiles, quick-action buttons and activity feed each had their
+   * own colour; colour now marks only what needs attention.
+   */
+  const renderOverview = () => {
+    const tiles = [
+      { label: 'Completed scans', key: 'completedScans', icon: Activity, to: 'results',
+        hint: 'Reviewed by a clinician' },
+      { label: 'Awaiting review', key: 'pendingResults', icon: Clock, to: 'results',
+        hint: 'A clinician has not reviewed these yet' },
+      { label: 'Flagged for review', key: 'flaggedForReview', icon: Heart, to: 'results',
+        hint: 'Your clinician will discuss these with you' },
+    ];
 
     return (
       <div className="space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {statsConfig[user.role as keyof typeof statsConfig].map((stat, index) => {
-            const StatIcon = stat.icon;
-            // An unknown value renders as "—", never as 0. Zero is a claim
-            // ("no critical cases"); the dash says the number could not be read.
-            const raw = statsData ? statsData[stat.key] : undefined;
-            let value: string | number = raw ?? '—';
+        {statsError && (
+          <div role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+            Your figures could not be loaded just now. This is a connection problem, not an empty record.
+          </div>
+        )}
 
-            // Format values appropriately
-            if (raw === undefined || raw === null) {
-              value = '—';
-            } else if (stat.key === 'systemUptime' && typeof raw === 'number') {
-              value = `${raw}%`;
-            } else if (stat.key === 'medianReviewHours' && typeof raw === 'number') {
-              value = `${raw}h`;
-            } else if (stat.key === 'aiAccuracy' || stat.key === 'meanAiConfidencePct') {
-              value = `${raw}%`;
-            }
-            
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {tiles.map((t) => {
+            const raw = statsData ? statsData[t.key] : undefined;
             return (
-              <Card 
-                key={index} 
-                className="bg-slate-800 border-slate-600 hover:border-slate-500 transition-colors cursor-pointer"
-                onClick={() => {
-                  // Navigate to relevant tab based on stat
-                  if (stat.key === 'activePatients' || stat.key === 'todaysAppointments') {
-                    setActiveTab('patients');
-                  } else if (stat.key === 'pendingReviews' || stat.key === 'completedToday') {
-                    setActiveTab('scans');
-                  } else if (stat.key === 'completedScans' || stat.key === 'pendingResults') {
-                    setActiveTab('results');
-                  }
-                }}
-              >
-                <CardContent className="p-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-slate-400 text-sm font-medium">{stat.label}</p>
-                      <p className={`text-2xl font-bold ${stat.color}`}>{value}</p>
-                      {stat.key === 'criticalCases' && typeof raw === 'number' && raw > 0 && (
-                        <p className="text-red-400 text-xs mt-1">Requires attention</p>
-                      )}
-                    </div>
-                    <div className={`w-12 h-12 bg-slate-700 rounded-lg flex items-center justify-center hover:bg-slate-600 transition-colors`}>
-                      <StatIcon className={`w-6 h-6 ${stat.color}`} />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
+              <StatTile
+                key={t.key}
+                label={t.label}
+                icon={t.icon}
+                value={formatStat(raw)}
+                hint={t.hint}
+                loading={statsLoading}
+                tone={t.key === 'flaggedForReview' && typeof raw === 'number' && raw > 0 ? 'attention' : 'neutral'}
+                onClick={() => setActiveTab(t.to)}
+              />
             );
           })}
         </div>
 
-        {/* Recent Activity */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <Card className="bg-slate-800 border-slate-600">
-            <CardHeader>
-              <CardTitle className="text-white flex items-center">
-                <Activity className="w-5 h-5 mr-2" />
-                Recent Activity
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-                  <div className="space-y-3">
-                    {activitiesLoading ? (
-                      <div className="space-y-3">
-                        {[1,2,3].map(i => (
-                          <div key={i} className="h-12 bg-slate-700 rounded animate-pulse"></div>
-                        ))}
-                      </div>
-                    ) : (
-                      <>
-                        {Array.isArray(recentActivities) && recentActivities.length > 0 ? (
-                          recentActivities.map((item: any, idx: number) => {
-                            const message = item.message || item.description || 'Activity';
-                            /*
-                              The server sends an ISO instant, which this
-                              rendered verbatim — "2026-08-24T10:22:13.131Z" sat
-                              beside every activity row. The branch below passed
-                              strings straight through on the assumption they
-                              were already human-readable, which stopped being
-                              true when the endpoint switched from
-                              toLocaleTimeString() on the server to ISO.
-                            */
-                            const timeLabel = item.timestamp || item.date || '';
-                            const status = (item.status || item.type || '').toString().toLowerCase();
-                            const colorClass = status.includes('critical') ? 'bg-red-400' :
-                                               status.includes('abnormal') ? 'bg-orange-400' :
-                                               status.includes('normal') ? 'bg-green-400' :
-                                               'bg-blue-400';
-                            return (
-                              <div key={idx} className="flex items-center space-x-3 p-3 bg-slate-700 rounded-lg hover:bg-slate-600 transition-colors">
-                                <div className={`w-2 h-2 ${colorClass} rounded-full`}></div>
-                                <span className="text-slate-300 flex-1">{message}</span>
-                                <span className="text-slate-500 text-sm whitespace-nowrap">
-                                  {formatRelative(timeLabel)}
-                                </span>
-                              </div>
-                            );
-                          })
-                        ) : activitiesError ? (
-                          /*
-                            Distinguished from an empty feed on purpose. "No recent
-                            activity" is a statement about the account; this is a
-                            statement about the request, and the two used to be
-                            rendered identically once the fabricated fallback was
-                            removed.
-                          */
-                          <div className="text-orange-300 text-sm">
-                            Recent activity could not be loaded. This is a connection
-                            problem, not an empty history.
-                          </div>
-                        ) : (
-                          <div className="text-slate-400 text-sm">No recent activity</div>
-                        )}
-                      </>
-                    )}
-                  </div>
-            </CardContent>
-          </Card>
-
-          {/* Quick Actions */}
-          <Card className="bg-slate-800 border-slate-600">
-            <CardHeader>
-              <CardTitle className="text-white flex items-center">
-                <MessageSquare className="w-5 h-5 mr-2" />
-                Quick Actions
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                {user.role === 'admin' && (
-                  <>
-                    <Button 
-                      className="w-full justify-start bg-blue-600 hover:bg-blue-700"
-                      onClick={() => setActiveTab('analytics')}
-                    >
-                      <BarChart3 className="w-4 h-4 mr-2" />
-                      View System Analytics
-                    </Button>
-                    <Button 
-                      className="w-full justify-start bg-green-700 hover:bg-green-800"
-                      onClick={() => setActiveTab('users')}
-                    >
-                      <Users className="w-4 h-4 mr-2" />
-                      Manage Users
-                    </Button>
-                  </>
-                )}
-                {user.role === 'radiologist' && (
-                  <>
-                    <Button 
-                      className="w-full justify-start bg-purple-600 hover:bg-purple-700"
-                      onClick={() => setActiveTab('scans')}
-                    >
-                      <Brain className="w-4 h-4 mr-2" />
-                      Review Pending Scans
-                    </Button>
-                    <Button 
-                      className="w-full justify-start bg-blue-600 hover:bg-blue-700"
-                      onClick={() => setActiveTab('google-ai')}
-                    >
-                      <Activity className="w-4 h-4 mr-2" />
-                      AI Analysis Tools
-                    </Button>
-                  </>
-                )}
-                {user.role === 'doctor' && (
-                  <>
-                    <Button 
-                      className="w-full justify-start bg-blue-600 hover:bg-blue-700"
-                      onClick={() => setActiveTab('patients')}
-                    >
-                      <Users className="w-4 h-4 mr-2" />
-                      View Patients
-                    </Button>
-                    <Button 
-                      className="w-full justify-start bg-green-700 hover:bg-green-800"
-                      onClick={() => setActiveTab('google-ai')}
-                    >
-                      <Brain className="w-4 h-4 mr-2" />
-                      AI Diagnostics
-                    </Button>
-                  </>
-                )}
-                {user.role === 'patient' && (
-                  <>
-                    <Button
-                      className="w-full justify-start bg-blue-600 hover:bg-blue-700"
-                      onClick={() => setActiveTab('scan')}
-                    >
-                      <Brain className="w-4 h-4 mr-2" />
-                      New Scan
-                    </Button>
-                    <Button
-                      className="w-full justify-start bg-purple-600 hover:bg-purple-700"
-                      onClick={() => setActiveTab('appointments')}
-                    >
-                      <Calendar className="w-4 h-4 mr-2" />
-                      Book Appointment
-                    </Button>
-                    <Button
-                      className="w-full justify-start bg-green-700 hover:bg-green-800"
-                      onClick={() => setActiveTab('results')}
-                    >
-                      <FileText className="w-4 h-4 mr-2" />
-                      View Results
-                    </Button>
-                    <Button
-                      className="w-full justify-start bg-slate-700 hover:bg-slate-600"
-                      onClick={() => { window.location.href = '/chat'; }}
-                    >
-                      <MessageSquare className="w-4 h-4 mr-2" />
-                      Chat with Doctor
-                    </Button>
-                  </>
-                )}
-
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
+          <Panel title="Recent activity" icon={Activity} className="lg:col-span-3">
+            {activitiesLoading ? (
+              <div className="space-y-2">
+                {[1, 2, 3].map((i) => <div key={i} className="h-10 animate-pulse rounded-md bg-muted" />)}
               </div>
-            </CardContent>
-          </Card>
+            ) : Array.isArray(recentActivities) && recentActivities.length > 0 ? (
+              <ul className="divide-y divide-border">
+                {recentActivities.map((item: any, idx: number) => {
+                  /* The server sends an ISO instant; it is rendered relative,
+                     and an unparseable one renders as nothing. */
+                  const message = item.message || item.description || 'Activity';
+                  const status = (item.status || item.type || '').toString().toLowerCase();
+                  const dot = status.includes('critical') ? 'bg-red-500'
+                    : status.includes('abnormal') ? 'bg-amber-500' : 'bg-muted-foreground/40';
+                  return (
+                    <li key={idx} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+                      <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
+                      <span className="flex-1 text-sm text-foreground">{message}</span>
+                      <span className="whitespace-nowrap text-xs text-muted-foreground">
+                        {formatRelative(item.timestamp || item.date || '')}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : activitiesError ? (
+              /* Distinct from an empty feed: this is about the request, not the account. */
+              <p className="text-sm text-amber-700 dark:text-amber-300">
+                Recent activity could not be loaded. This is a connection problem, not an empty history.
+              </p>
+            ) : (
+              <EmptyState icon={Activity} title="Nothing yet">
+                When you upload a scan or book an appointment, it will appear here.
+              </EmptyState>
+            )}
+          </Panel>
+
+          <Panel title="What would you like to do?" className="lg:col-span-2">
+            <div className="flex flex-col gap-2.5">
+              <Button className="justify-start" onClick={() => setActiveTab('scan')}>
+                <Upload className="mr-2 h-4 w-4" /> Upload a scan
+              </Button>
+              <Button variant="outline" className="justify-start" onClick={() => setActiveTab('appointments')}>
+                <Calendar className="mr-2 h-4 w-4" /> Book an appointment
+              </Button>
+              <Button variant="outline" className="justify-start" onClick={() => setActiveTab('results')}>
+                <FileText className="mr-2 h-4 w-4" /> View my results
+              </Button>
+              <Button variant="outline" className="justify-start" onClick={() => { window.location.href = '/chat'; }}>
+                <MessageSquare className="mr-2 h-4 w-4" /> Message my care team
+              </Button>
+            </div>
+            <p className="mt-4 border-t border-border pt-4 text-xs leading-relaxed text-muted-foreground">
+              HealthAI is a research prototype. A result here is never a diagnosis: a
+              clinician reviews every scan, and your care team will contact you about
+              anything that needs follow-up.
+            </p>
+          </Panel>
         </div>
       </div>
     );
   };
 
   return (
-    <div className="min-h-screen bg-slate-900">
-      {/* Header */}
-      <header className="bg-slate-800 border-b border-slate-700 px-6 py-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-4">
-            <div className={`w-10 h-10 ${config.color} rounded-lg flex items-center justify-center`}>
-              <IconComponent className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-white">{config.title}</h1>
-              <p className="text-slate-400 text-sm">Welcome back, {user.fullName}</p>
-            </div>
-          </div>
-          <div className="flex items-center space-x-4">
-            <ThemeToggle />
-            {(user.role === 'doctor' || user.role === 'radiologist') && (
-              <ChatNotifications user={user} onChatOpen={() => window.location.href = '/chat'} />
-            )}
-            {/* This had no onClick. It rendered a cog, and pressing it did
-                nothing — the same defect as a tab with no panel behind it. */}
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setSecurityOpen(true)}
-              aria-label="Account security"
-              className="text-slate-400 hover:text-white"
-            >
-              <Settings className="w-5 h-5" />
-            </Button>
-            <Button 
-              onClick={onLogout}
-              variant="outline" 
-              size="sm"
-              /* Was text-slate-300, which the outline variant renders on its
-                 own light background: measured 1.48:1 against a required 4.5:1,
-                 which is invisible rather than merely low. The header around it
-                 is dark, so the class looked right in context and the variant
-                 supplied a ground nobody checked it against. */
-              className="border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700 hover:text-white"
-            >
-              <LogOut className="w-4 h-4 mr-2" />
-              Logout
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Content */}
-      <main className="p-6" onLoad={() => {
-        try {
-          const rolePath = user.role === 'admin' ? '/?role=admin' : '/';
-          sessionStorage.setItem('lastPath', rolePath);
-        } catch {}
-      }}>
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-            <TabsList className="bg-gradient-to-r from-slate-800 to-slate-900 border border-slate-600 rounded-lg p-1 shadow-lg">
-              {(config.tabs || []).map(tab => {
-                const tabIcons = {
-                  'overview': <BarChart3 className="w-4 h-4" />,
-                  'cancer-detection': <Brain className="w-4 h-4" />,
-                  'google-ai': <Brain className="w-4 h-4" />,
-                  'simulator': <Activity className="w-4 h-4" />,
-                  'visualization': <TrendingUp className="w-4 h-4" />,
-                  'patients': <Users className="w-4 h-4" />,
-                  'analytics': <BarChart3 className="w-4 h-4" />,
-                  'results': <FileText className="w-4 h-4" />,
-                  'appointments': <Calendar className="w-4 h-4" />,
-                  'schedule': <Clock className="w-4 h-4" />,
-                  'questionnaire': <FileText className="w-4 h-4" />,
-                  'lung-nodule': <Activity className="w-4 h-4" />,
-                  'image-viewer': <Eye className="w-4 h-4" />,
-                  'skin-scanner': <Eye className="w-4 h-4" />,
-                  'scans': <Activity className="w-4 h-4" />,
-
-                  'reports': <FileText className="w-4 h-4" />,
-                  'users': <Users className="w-4 h-4" />,
-                  'system': <Settings className="w-4 h-4" />
-                };
-                
-                const tabLabels = {
-                  'overview': 'Overview',
-                  'scan': 'New Scan',
-                  'cancer-detection': 'Cancer Detection',
-                  'google-ai': 'Google AI',
-                  'simulator': 'Simulator',
-                  'visualization': 'Visualization',
-                  'patients': 'Patients',
-                  'analytics': 'Analytics',
-                  'results': 'Results',
-                  'appointments': 'Appointments',
-                  'schedule': 'Schedule',
-                  'questionnaire': 'Risk Assessment',
-                  'lung-nodule': 'Lung Nodule',
-                  'image-viewer': 'Image Viewer',
-                  'skin-scanner': 'Skin Scanner',
-                  'scans': 'Scans',
-
-                  'reports': 'Reports',
-                  'users': 'Users',
-                  'system': 'System'
-                };
-                
-                return (
-                  <TabsTrigger 
-                    key={tab} 
-                    value={tab}
-                    className="relative flex items-center gap-2 px-4 py-3 rounded-md font-medium transition-all duration-300 data-[state=active]:bg-gradient-to-r data-[state=active]:from-blue-600 data-[state=active]:to-purple-600 data-[state=active]:text-white data-[state=active]:shadow-lg data-[state=active]:scale-105 hover:bg-slate-700 text-slate-300 hover:text-white"
-                  >
-                    <span className="flex items-center gap-2">
-                      {tabIcons[tab as keyof typeof tabIcons] || <FileText className="w-4 h-4" />}
-                      <span className="hidden sm:inline">{tabLabels[tab as keyof typeof tabLabels] || tab.replace('-', ' ')}</span>
-                    </span>
-                    {tab === 'google-ai' && (
-                      <div className="absolute -top-1 -right-1 w-3 h-3 bg-green-500 rounded-full animate-pulse shadow-lg"></div>
-                    )}
-                  </TabsTrigger>
-                );
-              })}
-            </TabsList>
+    <>
+      <PortalShell
+        user={user}
+        groups={navGroups}
+        active={activeTab}
+        onSelect={setActiveTab}
+        onSettings={() => setSecurityOpen(true)}
+        onLogout={onLogout}
+        headerActions={
+          (user.role === 'doctor' || user.role === 'radiologist') ? (
+            <ChatNotifications user={user} onChatOpen={() => window.location.href = '/chat'} />
+          ) : null
+        }
+      >
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
 
             {/* A local boundary, so switching to a lazily-loaded tab shows a
                 small placeholder in the content area rather than replacing the
@@ -672,7 +404,7 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                 ) : user.role === 'doctor' ? (
                   <DoctorPortal user={user} setActiveTab={setActiveTab} />
                 ) : user.role === 'radiologist' ? (
-                  <RadiologistDashboard user={user} setActiveTab={setActiveTab} />
+                  <RadiologistDashboard user={user} setActiveTab={setActiveTab} hideLocalTabs />
                 ) : null}
               </TabsContent>
 
@@ -723,23 +455,13 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                   <div className="mb-4">
                     <OfflineScanQueue />
                   </div>
-                  <Card className="bg-slate-800 border-slate-600">
-                    <CardHeader>
-                      <CardTitle className="flex items-center gap-2 text-white">
-                        <Brain className="w-5 h-5" />
-                        AI Medical Scanner
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <GoogleAIScanner />
-                    </CardContent>
-                  </Card>
+                  <GoogleAIScanner />
                 </TabsContent>
               )}
 
               {config.tabs.includes("results") && (
                 <TabsContent value="results">
-                  <PatientPortalFinal user={user} />
+                  <PatientPortalFinal user={user} onNavigate={setActiveTab} />
                 </TabsContent>
               )}
 
@@ -885,16 +607,29 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                   user={user}
                   setActiveTab={setActiveTab}
                   initialSection="pending"
+                  hideLocalTabs
                 />
+              </TabsContent>
+            )}
+
+            {user.role === 'radiologist' && (
+              <TabsContent value="completed">
+                <RadiologistDashboard user={user} setActiveTab={setActiveTab} initialSection="completed" hideLocalTabs />
+              </TabsContent>
+            )}
+
+            {user.role === 'radiologist' && (
+              <TabsContent value="outcomes">
+                <RadiologistDashboard user={user} setActiveTab={setActiveTab} initialSection="outcomes" hideLocalTabs />
               </TabsContent>
             )}
 
             {config.tabs.includes("appointments") && user.role === 'doctor' && (
               <TabsContent value="appointments">
                 <div className="space-y-6">
-                  <Card className="bg-slate-800 border-slate-600">
+                  <Card className="bg-card border-border">
                     <CardHeader>
-                      <CardTitle className="text-white flex items-center gap-2">
+                      <CardTitle className="text-foreground flex items-center gap-2">
                         <Calendar className="w-5 h-5" />
                         Appointment Management
                       </CardTitle>
@@ -902,14 +637,14 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                     <CardContent>
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                         {/* Schedule New Appointment */}
-                        <Card className="bg-slate-700 border-slate-600">
+                        <Card className="bg-muted border-border">
                           <CardHeader>
-                            <CardTitle className="text-white text-lg">Schedule New Appointment</CardTitle>
+                            <CardTitle className="text-foreground text-lg">Schedule New Appointment</CardTitle>
                           </CardHeader>
                           <CardContent>
-                            <p className="text-slate-300 mb-4">Create appointments for your patients</p>
+                            <p className="text-muted-foreground mb-4">Create appointments for your patients</p>
                             <Button 
-                              className="w-full bg-blue-600 hover:bg-blue-700"
+                              className="w-full"
                               onClick={() => setActiveTab('schedule')}
                             >
                               <Calendar className="w-4 h-4 mr-2" />
@@ -930,14 +665,14 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                           rather than as zero: "0 appointments today" is a claim,
                           "—" is not.
                         */}
-                        <Card className="bg-slate-700 border-slate-600">
+                        <Card className="bg-muted border-border">
                           <CardHeader>
-                            <CardTitle className="text-white text-lg">Your appointments</CardTitle>
+                            <CardTitle className="text-foreground text-lg">Your appointments</CardTitle>
                           </CardHeader>
                           <CardContent>
                             <div className="space-y-3">
                               {[
-                                { label: 'Today', key: 'todaysAppointments', tone: 'text-white' },
+                                { label: 'Today', key: 'todaysAppointments', tone: 'text-foreground' },
                                 { label: 'Upcoming', key: 'upcomingAppointments', tone: 'text-blue-400' },
                                 { label: 'Completed', key: 'appointmentsCompleted', tone: 'text-green-400' },
                                 { label: 'Scans awaiting your report', key: 'pendingReports', tone: 'text-yellow-400' },
@@ -945,7 +680,7 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                                 const value = statsData ? statsData[row.key] : undefined;
                                 return (
                                   <div key={row.key} className="flex justify-between">
-                                    <span className="text-slate-300">{row.label}</span>
+                                    <span className="text-muted-foreground">{row.label}</span>
                                     <span className={`${row.tone} font-medium tabular-nums`}>
                                       {value ?? '—'}
                                     </span>
@@ -960,7 +695,7 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
                   </Card>
                   
                   {/* Appointment List */}
-                  <div className="bg-slate-800 border border-slate-600 rounded-lg">
+                  <div className="bg-card border border-border rounded-lg">
                     <DoctorAppointmentSection user={user} />
                   </div>
                 </div>
@@ -993,27 +728,28 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
 
             </Suspense>
         </Tabs>
-      </main>
+      </PortalShell>
 
       {/* Enhanced Chatbot */}
       <EnhancedChatbot 
         user={user}
         onActionClick={(action) => {
-          if (action.type === 'schedule_appointment') {
-            setActiveTab('appointments');
-          } else if (action.type === 'view_results') {
-            setActiveTab('results');
-          } else if (action.type === 'book_scan') {
-            // 'cancer-detection' is not in any role's tab list, so this switched
-            // to a tab whose content never renders — the assistant's "book a
-            // scan" action dropped the patient on an empty panel. 'scan' is the
-            // patient's upload tab and is the one this meant.
-            setActiveTab('scan');
-          }
+          // Each action names a section by task; which section that is depends
+          // on the role. The targets were the patient's alone, so for a doctor
+          // "view results" and "book a scan" opened sections that do not exist
+          // for them (an empty page). An action with no section for this role
+          // does nothing rather than land somewhere wrong.
+          const TARGET: Record<string, Record<string, string>> = {
+            schedule_appointment: { patient: 'appointments', doctor: 'schedule' },
+            view_results: { patient: 'results', doctor: 'reports', radiologist: 'scans' },
+            book_scan: { patient: 'scan', doctor: 'google-ai', radiologist: 'google-ai' },
+          };
+          const target = TARGET[action.type]?.[user.role];
+          if (target && config.tabs.includes(target)) setActiveTab(target);
         }}
       />
 
       <SecuritySettingsDialog open={securityOpen} onOpenChange={setSecurityOpen} />
-    </div>
+    </>
   );
 }

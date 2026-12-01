@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { StatTile, Panel, EmptyState, formatStat } from "./portal/stat-tile";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -468,8 +469,8 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
 
     if (isLoading) {
       return (
-        <Card className="shadow-lg border-2 border-slate-300">
-          <CardHeader className="bg-slate-200 border-b border-slate-300">
+        <Card className="border border-border">
+          <CardHeader className="border-b border-border">
             <CardTitle>Advanced System Metrics</CardTitle>
           </CardHeader>
           <CardContent className="p-6">Loading metrics...</CardContent>
@@ -527,11 +528,11 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
 
     return (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="shadow-lg border-2 border-slate-300">
-          <CardHeader className="bg-slate-200 border-b border-slate-300">
+        <Card className="border border-border">
+          <CardHeader className="border-b border-border">
             <CardTitle>API Performance</CardTitle>
           </CardHeader>
-          <CardContent className="p-6 bg-white">
+          <CardContent className="p-6 bg-card">
             {!apiInstrumented || apiSeries.length === 0 ? (
               <NotInstrumented what="API throughput or response time" />
             ) : (
@@ -550,11 +551,11 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
             )}
           </CardContent>
         </Card>
-        <Card className="shadow-lg border-2 border-slate-300">
-          <CardHeader className="bg-slate-200 border-b border-slate-300">
+        <Card className="border border-border">
+          <CardHeader className="border-b border-border">
             <CardTitle>Database Performance</CardTitle>
           </CardHeader>
-          <CardContent className="p-6 bg-white">
+          <CardContent className="p-6 bg-card">
             {!dbInstrumented || dbSeries.length === 0 ? (
               <NotInstrumented what="query time, connection count or cache hit rate" />
             ) : (
@@ -573,29 +574,19 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
             )}
           </CardContent>
         </Card>
-        <Card className="shadow-lg border-2 border-slate-300">
-          <CardHeader className="bg-slate-200 border-b border-slate-300">
+        <Card className="border border-border">
+          <CardHeader className="border-b border-border">
             <CardTitle>Overall Health</CardTitle>
           </CardHeader>
-          <CardContent className="p-6 bg-white">
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={[{ name: 'Health Score', score: Math.round(overall?.healthScore ?? 0) }]}> 
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                  <XAxis dataKey="name" stroke="#6b7280" />
-                  <YAxis stroke="#6b7280" />
-                  <Tooltip />
-                  <Legend />
-                  <Line type="monotone" dataKey="score" stroke="#f59e0b" strokeWidth={3} dot={{ r: 4 }} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-            {/* Read `data.overall` — one level above where it lives — so it was
-                always undefined and this printed 0% against a server reporting 1. */}
-            <div className="mt-4 text-sm text-muted-foreground">
-              Uptime:{' '}
-              {overall?.uptime == null ? '—' : `${Math.round(overall.uptime * 100)}%`}
-            </div>
+          <CardContent className="p-6">
+            {/* A one-point line chart of a "Health Score" stood here, plus
+                "Uptime: 100%". The score was 100 minus hand-picked penalties and
+                the uptime a literal; the server now returns null for both. */}
+            <EmptyState icon={Activity} title="Not measured">
+              {overall?.healthScore == null
+                ? 'No aggregate health score is computed. See System health on the Home page for the checks that are real; availability over time needs an external monitor.'
+                : `Health score ${overall.healthScore}`}
+            </EmptyState>
           </CardContent>
         </Card>
       </div>
@@ -685,7 +676,7 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
         <AlertTriangle className="w-12 h-12 mx-auto mb-4 text-red-500" />
         <p className="text-red-500 mb-4">Error loading dashboard data</p>
         <p className="text-muted-foreground mb-4 text-sm">Please check your connection and try again</p>
-        <Button onClick={handleRefresh} className="bg-blue-600 hover:bg-blue-700">
+        <Button onClick={handleRefresh} className="">
           <RefreshCw className="w-4 h-4 mr-2" />
           Retry
         </Button>
@@ -712,12 +703,25 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
      user.username.toLowerCase().includes(searchTerm.toLowerCase()))
   ) || [];
 
+  const go = (section: 'overview' | 'analytics' | 'users' | 'system') =>
+    hideLocalTabs ? setActiveTab?.(section) : setActiveSection(section);
+  const db = dashboardData?.stats.database;
+  const critical = dashboardData?.stats.criticalAlerts;
+  const ws = (dashboardData as any)?.stats?.ws;
+
+  /*
+   * The overview was a second page header ("Administrator Dashboard", under the
+   * portal's own), four gradient tiles, five more bordered tiles, and a "System
+   * Health Monitor" that repeated three of them: database latency, encryption
+   * and critical alerts each appeared twice on one screen. It is now one row of
+   * tiles that each lead somewhere, and one health list.
+   */
   return (
-    <div className="p-4 bg-gradient-to-br from-slate-50 via-white to-slate-100 dark:from-slate-900 dark:via-slate-950 dark:to-slate-900 min-h-screen">
+    <div className="space-y-6">
       {/* Navigation Tabs (hidden when controlled by parent) */}
       {!hideLocalTabs && (
         <div className="mb-6">
-          <div className="flex space-x-1 bg-gradient-to-r from-blue-50 via-purple-50 to-pink-50 dark:from-slate-800 dark:via-slate-800 dark:to-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700">
+          <div className="flex space-x-1 bg-muted p-1 rounded-lg border border-border">
             {[ 
               { id: 'overview', label: 'Overview', icon: TrendingUp },
               { id: 'analytics', label: 'Analytics', icon: BarChart3 },
@@ -729,8 +733,8 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
                 onClick={() => setActiveSection(id as any)}
                 className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors ${
                   activeSection === id
-                    ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-sm border border-blue-100 dark:border-slate-600'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-card text-blue-700 dark:text-blue-300 shadow-sm border border-blue-100'
+                    : 'text-muted-foreground hover:text-foreground dark:hover:text-foreground'
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -741,13 +745,10 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
         </div>
       )}
       
-        <div className="flex justify-between items-center mb-6">
-        <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Administrator Dashboard</h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Last updated: {lastUpdated.toLocaleTimeString()}
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          Updated {lastUpdated.toLocaleTimeString()}
+        </p>
         <div className="flex gap-2">
             <Button onClick={() => {
             const data = { stats: dashboardData?.stats, users: dashboardData?.users, staff: dashboardData?.staff };
@@ -758,315 +759,127 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
             a.download = `admin-dashboard-${new Date().toISOString().split('T')[0]}.json`;
             a.click();
             toast({ title: "Data Exported", description: "Dashboard data exported successfully." });
-            }} variant="outline" size="sm" className="border-slate-300 dark:border-slate-600">
+            }} variant="outline" size="sm">
               <Download className="h-4 w-4 mr-2" /> Export
           </Button>
-            <Button onClick={handleRefresh} variant="outline" size="sm" className="border-slate-300 dark:border-slate-600">
+          <Button onClick={handleRefresh} variant="outline" size="sm">
             <RefreshCw className="h-4 w-4 mr-2" /> Refresh
           </Button>
         </div>
       </div>
 
-      {/* Content Sections */}
       {activeSection === 'overview' && (
-        <div>
-          {/* Enhanced Metrics Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-            <Card className="bg-gradient-to-br from-blue-500 to-indigo-600 text-white hover:shadow-xl transition-all cursor-pointer" onClick={() => hideLocalTabs ? setActiveTab && setActiveTab('users') : setActiveSection('users')}>
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-blue-100 text-sm font-medium">Total Users</p>
-                    <p className="text-3xl font-bold">{dashboardData?.stats.totalUsers || 0}</p>
-                    <p className="text-blue-200 text-xs mt-1">+{dashboardData?.users.newUsersToday || 0} today</p>
-                  </div>
-                  <div className="bg-white bg-opacity-20 rounded-full p-3">
-                    <Users className="h-8 w-8" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-            
-            <Card className="bg-gradient-to-br from-emerald-500 to-green-600 text-white hover:shadow-xl transition-all cursor-pointer" onClick={() => hideLocalTabs ? setActiveTab && setActiveTab('analytics') : setActiveSection('analytics')}>
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-green-100 text-sm font-medium">Active Scans</p>
-                    <p className="text-3xl font-bold">{dashboardData?.stats.activeScans || 0}</p>
-                    <p className="text-green-200 text-xs mt-1">{dashboardData?.stats.dailyScans || 0} completed today</p>
-                  </div>
-                  <div className="bg-white bg-opacity-20 rounded-full p-3">
-                    <Activity className="h-8 w-8" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-            
-            <Card className="bg-gradient-to-br from-violet-500 to-purple-600 text-white hover:shadow-xl transition-all cursor-pointer" onClick={() => hideLocalTabs ? setActiveTab && setActiveTab('system') : setActiveSection('system')}>
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-purple-100 text-sm font-medium">Process Uptime</p>
-                    <p className="text-3xl font-bold">
-                      {dashboardData?.stats.uptimeSec != null
-                        ? formatUptime(dashboardData.stats.uptimeSec)
-                        : '—'}
-                    </p>
-                    <p className="text-purple-200 text-xs mt-1">
-                      Since last restart. Availability over a window needs an
-                      external monitor.
-                    </p>
-                  </div>
-                  <div className="bg-white bg-opacity-20 rounded-full p-3">
-                    <Server className="h-8 w-8" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-            
-            <Card className="bg-gradient-to-br from-amber-500 to-orange-500 text-white hover:shadow-xl transition-all cursor-pointer" onClick={() => hideLocalTabs ? setActiveTab && setActiveTab('analytics') : setActiveSection('analytics')}>
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-amber-100 text-sm font-medium">Mean AI Confidence</p>
-                    <p className="text-3xl font-bold">
-                      {dashboardData?.stats.aiAccuracy != null ? `${dashboardData.stats.aiAccuracy}%` : '—'}
-                    </p>
-                    <p className="text-amber-200 text-xs mt-1">How sure the model was, not how often it was right</p>
-                  </div>
-                  <div className="bg-white bg-opacity-20 rounded-full p-3">
-                    <Brain className="h-8 w-8" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-          
-          {/* Additional Quick Stats */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-            <Card className="border-l-4 border-l-red-500 dark:border-l-red-600 bg-white dark:bg-slate-800">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">Critical Alerts</p>
-                    <p className="text-2xl font-bold text-red-600">{dashboardData?.stats.criticalAlerts || 0}</p>
-                  </div>
-                  <AlertTriangle className="h-8 w-8 text-red-500" />
-                </div>
-              </CardContent>
-            </Card>
-            
-            <Card className="border-l-4 border-l-blue-500 dark:border-l-blue-600 bg-white dark:bg-slate-800">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">Database Latency</p>
-                    <p className="text-2xl font-bold text-blue-600">
-                      {dashboardData?.stats.database
-                        ? dashboardData.stats.database.reachable
-                          ? `${dashboardData.stats.database.latencyMs} ms`
-                          : 'unreachable'
-                        : '—'}
-                    </p>
-                  </div>
-                  <Database className="h-8 w-8 text-blue-500" />
-                </div>
-              </CardContent>
-            </Card>
-            
-            <Card className="border-l-4 border-l-green-500 dark:border-l-green-600 bg-white dark:bg-slate-800">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">At-rest encryption</p>
-                    <p
-                      className={`text-lg font-bold ${
-                        ready?.encryption?.configured ? 'text-green-600' : 'text-red-600'
-                      }`}
-                    >
-                      {ready?.encryption == null
-                        ? '—'
-                        : ready.encryption.configured
-                          ? 'Configured'
-                          : 'Not configured'}
-                    </p>
-                  </div>
-                  <Shield className="h-8 w-8 text-green-500" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card className="border-l-4 border-l-cyan-500 dark:border-l-cyan-600 bg-white dark:bg-slate-800">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-cyan-600">WebSocket Connections</p>
-                    <p className="text-2xl font-bold text-cyan-700">{(dashboardData as any)?.stats?.ws?.connections || 0}</p>
-                  </div>
-                  <Server className="h-8 w-8 text-cyan-600" />
-                </div>
-                <p className="text-xs text-cyan-600 mt-1">Online users: {(dashboardData as any)?.stats?.ws?.onlineUsers || 0}</p>
-              </CardContent>
-            </Card>
-            <Card className="border-l-4 border-l-sky-500 dark:border-l-sky-600 bg-white dark:bg-slate-800">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-sky-600">Realtime Messages</p>
-                    <p className="text-2xl font-bold text-sky-700">{(dashboardData as any)?.stats?.ws?.messages || 0}</p>
-                  </div>
-                  <Activity className="h-8 w-8 text-sky-600" />
-                </div>
-                <p className="text-xs text-sky-600 mt-1">Across all roles</p>
-              </CardContent>
-            </Card>
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatTile
+              label="Users"
+              icon={Users}
+              value={formatStat(dashboardData?.stats.totalUsers)}
+              hint={dashboardData?.users.newUsersToday != null ? `${dashboardData.users.newUsersToday} joined today` : undefined}
+              onClick={() => go('users')}
+            />
+            <StatTile
+              label="Scans in progress"
+              icon={Activity}
+              value={formatStat(dashboardData?.stats.activeScans)}
+              hint={dashboardData?.stats.dailyScans != null ? `${dashboardData.stats.dailyScans} completed today` : undefined}
+              onClick={() => go('analytics')}
+            />
+            <StatTile
+              label="Scans flagged critical"
+              icon={AlertTriangle}
+              value={formatStat(critical)}
+              tone={(critical ?? 0) > 0 ? 'critical' : 'neutral'}
+              hint={(critical ?? 0) > 0 ? 'Awaiting clinician review' : 'None awaiting review'}
+            />
+            <StatTile
+              label="Models serving"
+              icon={Brain}
+              value={modelCards ? `${modelCards.models.filter((m) => m.enabled).length} of ${modelCards.models.length}` : '—'}
+              hint="From the model registry"
+              onClick={() => go('analytics')}
+            />
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <Card className="col-span-2 shadow-lg border-2 border-slate-300">
-              <CardHeader className="bg-slate-200 border-b border-slate-300">
-                <CardTitle className="flex items-center gap-2">
-                  <Activity className="h-5 w-5 text-blue-700" />
-                  <span className="text-slate-900">Recent System Activities</span>
-                  <Badge className="ml-auto bg-green-200 text-green-900 border border-green-400">
-                    Live Feed
-                  </Badge>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-6 bg-white">
-                <div className="space-y-4 max-h-96 overflow-y-auto">
-                  {dashboardData?.activities.length === 0 ? (
-                    <div className="text-center py-8">
-                      <Activity className="h-12 w-12 mx-auto mb-4 text-slate-400" />
-                      <p className="text-slate-700 font-medium">No recent activities</p>
-                    </div>
-                  ) : (
-                    dashboardData?.activities.map((activity, index) => (
-                      <div key={index} className="flex items-start p-3 rounded-lg bg-slate-100 border border-slate-200 hover:bg-slate-200 transition-colors">
-                        <div className={`rounded-full p-2 mr-4 border ${
-                          activity.type === 'system' ? 'bg-blue-200 text-blue-800 border-blue-300' : 
-                          activity.type === 'security' ? 'bg-red-200 text-red-800 border-red-300' : 
-                          activity.type === 'user' ? 'bg-green-200 text-green-800 border-green-300' :
-                          'bg-purple-200 text-purple-800 border-purple-300'
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <Panel title="Recent activity" icon={Activity} className="lg:col-span-2">
+              {dashboardData?.activities.length === 0 ? (
+                <EmptyState icon={Activity} title="No recent activity" />
+              ) : (
+                <ul className="max-h-96 divide-y divide-border overflow-y-auto">
+                  {dashboardData?.activities.map((activity, index) => {
+                    const Icon = activity.type === 'system' ? Database
+                      : activity.type === 'security' ? Shield
+                      : activity.type === 'user' ? UserCheck : Bell;
+                    return (
+                      <li key={index} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+                        <span className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full ${
+                          activity.type === 'security' ? 'bg-red-500/10 text-red-600 dark:text-red-400' : 'bg-muted text-muted-foreground'
                         }`}>
-                          {activity.type === 'system' ? <Database className="h-4 w-4" /> : 
-                           activity.type === 'security' ? <Shield className="h-4 w-4" /> : 
-                           activity.type === 'user' ? <UserCheck className="h-4 w-4" /> :
-                           <Bell className="h-4 w-4" />}
+                          <Icon className="h-3.5 w-3.5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm text-foreground">{activity.message}</p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">{activity.timestamp}</p>
                         </div>
-                        <div className="flex-1">
-                          <p className="text-sm font-medium text-slate-900">{activity.message}</p>
-                          <p className="text-xs text-slate-600 mt-1">{activity.timestamp}</p>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </CardContent>
-            </Card>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </Panel>
 
-            <Card className="shadow-lg border-2 border-slate-300">
-              <CardHeader className="bg-slate-200 border-b border-slate-300">
-                <CardTitle className="flex items-center gap-2">
-                  <Shield className="h-5 w-5 text-green-700" />
-                  <span className="text-slate-900">System Health Monitor</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-6 bg-white">
-                <div className="space-y-6">
-                  <div className="bg-gradient-to-r from-blue-50 to-blue-100 p-4 rounded-lg">
-                    <div className="flex justify-between items-center mb-2">
-                      <span className="text-sm font-medium text-blue-900">Database Latency</span>
-                      <span className="text-lg font-bold text-blue-700">
-                        {dashboardData?.stats.database
-                          ? dashboardData.stats.database.reachable
-                            ? `${dashboardData.stats.database.latencyMs} ms`
-                            : 'unreachable'
-                          : '—'}
-                      </span>
+            <Panel title="System health" icon={Shield}>
+              <dl className="divide-y divide-border text-sm">
+                {[
+                  {
+                    label: 'Database',
+                    value: db ? (db.reachable ? `${db.latencyMs} ms` : 'Unreachable') : '—',
+                    bad: db ? !db.reachable : false,
+                    note: 'Round trip for SELECT 1',
+                  },
+                  {
+                    label: 'At-rest encryption',
+                    value: ready?.encryption == null ? '—' : ready.encryption.configured ? 'Configured' : 'Not configured',
+                    bad: ready?.encryption != null && !ready.encryption.configured,
+                    note: ready?.encryption?.configured
+                      ? `Active key ${ready.encryption.activeKeyId}, ${ready.encryption.keyCount} in the ring`
+                      : undefined,
+                  },
+                  {
+                    label: 'Process uptime',
+                    value: dashboardData?.stats.uptimeSec != null ? formatUptime(dashboardData.stats.uptimeSec) : '—',
+                    bad: false,
+                    note: 'Since last restart; availability needs an external monitor',
+                  },
+                  {
+                    label: 'Realtime connections',
+                    value: formatStat(ws?.connections),
+                    bad: false,
+                    note: ws ? `${ws.onlineUsers ?? 0} users online, ${ws.messages ?? 0} messages` : undefined,
+                  },
+                  {
+                    label: 'Mean model confidence',
+                    value: dashboardData?.stats.aiAccuracy != null ? `${dashboardData.stats.aiAccuracy}%` : '—',
+                    bad: false,
+                    note: 'How sure the models were, not how often they were right',
+                  },
+                ].map((row) => (
+                  <div key={row.label} className="py-3 first:pt-0 last:pb-0">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <dt className="text-muted-foreground">{row.label}</dt>
+                      <dd className={`font-medium tabular-nums ${row.bad ? 'text-red-600 dark:text-red-400' : 'text-foreground'}`}>
+                        {row.value}
+                      </dd>
                     </div>
-                    <p className="text-xs text-blue-600 mt-1">Round trip for SELECT 1</p>
+                    {row.note && <p className="mt-0.5 text-xs text-muted-foreground">{row.note}</p>}
                   </div>
-                  
-                  <div className="bg-gradient-to-r from-green-50 to-green-100 p-4 rounded-lg">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-sm font-medium text-green-900">At-rest encryption</p>
-                        <p className="text-lg font-bold text-green-700">
-                          {ready?.encryption == null
-                            ? '—'
-                            : ready.encryption.configured
-                              ? 'Configured'
-                              : 'Not configured'}
-                        </p>
-                      </div>
-                      <Shield className="h-8 w-8 text-green-600" />
-                    </div>
-                    {/* Was "All security protocols active" — a literal. */}
-                    <p className="text-xs text-green-600 mt-1">
-                      {ready?.encryption?.configured
-                        ? `Active key ${ready.encryption.activeKeyId}, ${ready.encryption.keyCount} in the ring`
-                        : 'No encryption key is configured for this deployment'}
-                    </p>
-                  </div>
-                  
-                  <div className={`p-4 rounded-lg ${
-                    (dashboardData?.stats.criticalAlerts || 0) > 0 
-                      ? 'bg-gradient-to-r from-red-50 to-red-100' 
-                      : 'bg-gradient-to-r from-green-50 to-green-100'
-                  }`}>
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className={`text-sm font-medium ${
-                          (dashboardData?.stats.criticalAlerts || 0) > 0 ? 'text-red-900' : 'text-green-900'
-                        }`}>Critical Alerts</p>
-                        <p className={`text-lg font-bold ${
-                          (dashboardData?.stats.criticalAlerts || 0) > 0 ? 'text-red-700' : 'text-green-700'
-                        }`}>{dashboardData?.stats.criticalAlerts || 0}</p>
-                      </div>
-                      {(dashboardData?.stats.criticalAlerts || 0) > 0 ? (
-                        <AlertTriangle className="h-8 w-8 text-red-600" />
-                      ) : (
-                        <CheckCircle className="h-8 w-8 text-green-600" />
-                      )}
-                    </div>
-                    <p className={`text-xs mt-1 ${
-                      (dashboardData?.stats.criticalAlerts || 0) > 0 ? 'text-red-600' : 'text-green-600'
-                    }`}>
-                      {/* Was "All systems operational" at zero. This counts
-                          scans flagged critical; it says nothing about the
-                          system's own health. */}
-                      {(dashboardData?.stats.criticalAlerts || 0) > 0
-                        ? 'Scans flagged critical, awaiting review'
-                        : 'No scans currently flagged critical'}
-                    </p>
-                  </div>
-                  
-                  <div className="bg-gradient-to-r from-purple-50 to-purple-100 p-4 rounded-lg">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-sm font-medium text-purple-900">Models serving</p>
-                        {/* Was the literal "Active", whatever the registry said. */}
-                        <p className="text-lg font-bold text-purple-700 tabular-nums">
-                          {modelCards
-                            ? `${modelCards.models.filter((m) => m.enabled).length} of ${modelCards.models.length}`
-                            : '—'}
-                        </p>
-                      </div>
-                      <Brain className="h-8 w-8 text-purple-600" />
-                    </div>
-                    <p className="text-xs text-purple-600 mt-1">
-                      Mean confidence{' '}
-                      {dashboardData?.stats.aiAccuracy != null ? `${dashboardData.stats.aiAccuracy}%` : '—'}
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                ))}
+              </dl>
+            </Panel>
           </div>
         </div>
       )}
-
-
 
       {activeSection === 'users' && (
         <Card>
@@ -1087,7 +900,7 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
               </div>
               <Dialog open={showAddStaffDialog} onOpenChange={setShowAddStaffDialog}>
                 <DialogTrigger asChild>
-                  <Button className="bg-blue-600 hover:bg-blue-700">
+                  <Button className="">
                     <UserPlus className="w-4 h-4 mr-2" />
                     Add Staff
                   </Button>
@@ -1313,7 +1126,7 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
                 <TabsTrigger value="radiologist">Radiologists ({dashboardData?.users.radiologists || 0})</TabsTrigger>
                 <TabsTrigger value="patient">Patients ({dashboardData?.users.patients || 0})</TabsTrigger>
               </TabsList>
-              <div className="mb-2 text-xs text-slate-500">
+              <div className="mb-2 text-xs text-muted-foreground">
                 Active: {dashboardData?.users.activeUsers || 0} • New today: {dashboardData?.users.newUsersToday || 0}
               </div>
 
@@ -1470,65 +1283,65 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
           
           {/* Key Performance Indicators */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-            <Card className="bg-gradient-to-br from-blue-500 to-blue-600 text-white hover:shadow-lg transition-all">
+            <Card className="border border-border bg-card">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-blue-100 text-sm font-medium">Daily Scans</p>
+                    <p className="text-muted-foreground text-sm font-medium">Daily Scans</p>
                     <p className="text-3xl font-bold">{dashboardData?.stats.dailyScans ?? 0}</p>
                     {/* Was "+12% from yesterday", a constant. Nothing compared
                         anything to yesterday. */}
-                    <p className="text-blue-200 text-xs mt-1">Today</p>
+                    <p className="text-muted-foreground text-xs mt-1">Today</p>
                   </div>
-                  <Activity className="h-10 w-10 opacity-80" />
+                  <Activity className="h-5 w-5 text-muted-foreground" />
                 </div>
               </CardContent>
             </Card>
             
-            <Card className="bg-gradient-to-br from-green-500 to-green-600 text-white hover:shadow-lg transition-all">
+            <Card className="border border-border bg-card">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-green-100 text-sm font-medium">Active Users</p>
+                    <p className="text-muted-foreground text-sm font-medium">Active Users</p>
                     <p className="text-3xl font-bold">{dashboardData?.users.activeUsers ?? 0}</p>
-                    <p className="text-green-200 text-xs mt-1">Holding a live session</p>
+                    <p className="text-muted-foreground text-xs mt-1">Holding a live session</p>
                   </div>
-                  <Users className="h-10 w-10 opacity-80" />
+                  <Users className="h-5 w-5 text-muted-foreground" />
                 </div>
               </CardContent>
             </Card>
             
-            <Card className="bg-gradient-to-br from-purple-500 to-purple-600 text-white hover:shadow-lg transition-all">
+            <Card className="border border-border bg-card">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-purple-100 text-sm font-medium">Mean AI Confidence</p>
+                    <p className="text-muted-foreground text-sm font-medium">Mean AI Confidence</p>
                     <p className="text-3xl font-bold">
                       {dashboardData?.stats.aiAccuracy != null ? `${dashboardData.stats.aiAccuracy}%` : '—'}
                     </p>
-                    <p className="text-purple-200 text-xs mt-1">Not a measure of correctness</p>
+                    <p className="text-muted-foreground text-xs mt-1">Not a measure of correctness</p>
                   </div>
-                  <Brain className="h-10 w-10 opacity-80" />
+                  <Brain className="h-5 w-5 text-muted-foreground" />
                 </div>
               </CardContent>
             </Card>
             
-            <Card className="bg-gradient-to-br from-orange-500 to-red-500 text-white hover:shadow-lg transition-all">
+            <Card className="border border-border bg-card">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-orange-100 text-sm font-medium">Critical Alerts</p>
+                    <p className="text-muted-foreground text-sm font-medium">Critical Alerts</p>
                     <p className="text-3xl font-bold">{dashboardData?.stats.criticalAlerts || 0}</p>
                     {/* Counts scans flagged critical. It said "All systems
                         normal", which is a claim about the platform, not about
                         the queue this number comes from. */}
-                    <p className="text-orange-200 text-xs mt-1">
+                    <p className="text-muted-foreground text-xs mt-1">
                       {(dashboardData?.stats.criticalAlerts || 0) > 0
                         ? 'Flagged scans awaiting review'
                         : 'No scans flagged critical'}
                     </p>
                   </div>
-                  <AlertTriangle className="h-10 w-10 opacity-80" />
+                  <AlertTriangle className="h-5 w-5 text-muted-foreground" />
                 </div>
               </CardContent>
             </Card>
@@ -1538,55 +1351,55 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Served-model performance. Not "detection": no detector exists; the
                 served models classify or characterise what they are given. */}
-            <Card className="shadow-lg border-2 border-slate-300">
-              <CardHeader className="bg-slate-200 border-b border-slate-300">
+            <Card className="border border-border">
+              <CardHeader className="border-b border-border">
                 <CardTitle className="flex items-center gap-2">
-                  <Brain className="w-5 h-5 text-purple-700" />
-                  <span className="text-slate-900">Served Model Performance</span>
+                  <Brain className="w-5 h-5 text-muted-foreground" />
+                  <span className="text-foreground">Served Model Performance</span>
                 </CardTitle>
               </CardHeader>
-              <CardContent className="p-6 bg-white">
+              <CardContent className="p-6 bg-card">
                 <ModelPerformancePanel variant="light" />
               </CardContent>
             </Card>
 
             {/* System Performance */}
-            <Card className="shadow-lg border-2 border-slate-300">
-              <CardHeader className="bg-slate-200 border-b border-slate-300">
+            <Card className="border border-border">
+              <CardHeader className="border-b border-border">
                 <CardTitle className="flex items-center gap-2">
-                  <Server className="w-5 h-5 text-blue-700" />
-                  <span className="text-slate-900">System Performance</span>
+                  <Server className="w-5 h-5 text-muted-foreground" />
+                  <span className="text-foreground">System Performance</span>
                 </CardTitle>
               </CardHeader>
-              <CardContent className="p-6 bg-white">
+              <CardContent className="p-6 bg-card">
                 <div className="space-y-4">
-                  <div className="flex justify-between items-center p-3 bg-blue-100 rounded-lg border border-blue-200">
-                    <span className="font-medium text-blue-900">Process Uptime</span>
-                    <span className="font-bold text-blue-800">
+                  <div className="flex justify-between items-center p-3 bg-muted/60 rounded-lg border border-border">
+                    <span className="font-medium text-muted-foreground">Process Uptime</span>
+                    <span className="font-bold text-foreground">
                       {dashboardData?.stats.uptimeSec != null
                         ? formatUptime(dashboardData.stats.uptimeSec)
                         : '—'}
                     </span>
                   </div>
-                  <div className="flex justify-between items-center p-3 bg-green-100 rounded-lg border border-green-200">
+                  <div className="flex justify-between items-center p-3 bg-muted/60 rounded-lg border border-border">
                     {/* "1.2s" was a literal. The API's own response time is on
                         every reply as the X-Response-Time header; this reports the
                         time the browser measured for the stats request itself. */}
-                    <span className="font-medium text-green-900">Stats Response</span>
-                    <span className="font-bold text-green-800">
+                    <span className="font-medium text-muted-foreground">Stats Response</span>
+                    <span className="font-bold text-foreground">
                       {dashboardData?.fetchedInMs != null
                         ? `${dashboardData.fetchedInMs} ms`
                         : '—'}
                     </span>
                   </div>
-                  <div className="flex justify-between items-center p-3 bg-purple-100 rounded-lg border border-purple-200">
+                  <div className="flex justify-between items-center p-3 bg-muted/60 rounded-lg border border-border">
                     {/* Distinct from "Stats Response" above, which is the
                         browser's round trip for the whole request. This is the
                         server's own SELECT 1 probe. Both were labelled
                         "Database Latency" on the same screen, showing 184 ms and
                         1320 ms side by side. */}
-                    <span className="font-medium text-purple-900">DB probe (SELECT 1)</span>
-                    <span className="font-bold text-purple-800">
+                    <span className="font-medium text-muted-foreground">DB probe (SELECT 1)</span>
+                    <span className="font-bold text-foreground">
                       {dashboardData?.stats.database
                         ? dashboardData.stats.database.reachable
                           ? `${dashboardData.stats.database.latencyMs} ms`
@@ -1599,9 +1412,9 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
                       /api/admin/stats for being `dbProbe.reachable ? 'secure' :
                       'degraded'`; this one did not even consult that. At-rest
                       encryption is a security fact the system actually holds. */}
-                  <div className="flex justify-between items-center p-3 bg-orange-100 rounded-lg border border-orange-200">
-                    <span className="font-medium text-orange-900">At-rest encryption</span>
-                    <span className="font-bold text-orange-800">
+                  <div className="flex justify-between items-center p-3 bg-muted/60 rounded-lg border border-border">
+                    <span className="font-medium text-muted-foreground">At-rest encryption</span>
+                    <span className="font-bold text-foreground">
                       {ready?.encryption == null
                         ? '—'
                         : ready.encryption.configured
@@ -1614,30 +1427,30 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
             </Card>
 
             {/* Usage Statistics */}
-            <Card className="shadow-lg border-2 border-slate-300">
-              <CardHeader className="bg-slate-200 border-b border-slate-300">
+            <Card className="border border-border">
+              <CardHeader className="border-b border-border">
                 <CardTitle className="flex items-center gap-2">
-                  <TrendingUp className="w-5 h-5 text-green-700" />
-                  <span className="text-slate-900">Usage Statistics</span>
+                  <TrendingUp className="w-5 h-5 text-muted-foreground" />
+                  <span className="text-foreground">Usage Statistics</span>
                 </CardTitle>
               </CardHeader>
-              <CardContent className="p-6 bg-white">
+              <CardContent className="p-6 bg-card">
                 <div className="space-y-4">
-                  <div className="flex justify-between items-center p-3 bg-blue-100 rounded-lg border border-blue-200">
-                    <span className="font-medium text-blue-900">Daily Scans</span>
-                    <span className="font-bold text-blue-800">{dashboardData?.stats.dailyScans ?? 0}</span>
+                  <div className="flex justify-between items-center p-3 bg-muted/60 rounded-lg border border-border">
+                    <span className="font-medium text-muted-foreground">Daily Scans</span>
+                    <span className="font-bold text-foreground">{dashboardData?.stats.dailyScans ?? 0}</span>
                   </div>
-                  <div className="flex justify-between items-center p-3 bg-green-100 rounded-lg border border-green-200">
-                    <span className="font-medium text-green-900">Active Users</span>
-                    <span className="font-bold text-green-800">{dashboardData?.users.activeUsers ?? 0}</span>
+                  <div className="flex justify-between items-center p-3 bg-muted/60 rounded-lg border border-border">
+                    <span className="font-medium text-muted-foreground">Active Users</span>
+                    <span className="font-bold text-foreground">{dashboardData?.users.activeUsers ?? 0}</span>
                   </div>
-                  <div className="flex justify-between items-center p-3 bg-red-100 rounded-lg border border-red-200">
-                    <span className="font-medium text-red-900">Critical Alerts</span>
-                    <span className="font-bold text-red-800">{dashboardData?.stats.criticalAlerts || 0}</span>
+                  <div className="flex justify-between items-center p-3 bg-muted/60 rounded-lg border border-border">
+                    <span className="font-medium text-red-600 dark:text-red-400">Critical Alerts</span>
+                    <span className="font-bold text-red-600 dark:text-red-400">{dashboardData?.stats.criticalAlerts || 0}</span>
                   </div>
-                  <div className="flex justify-between items-center p-3 bg-purple-100 rounded-lg border border-purple-200">
-                    <span className="font-medium text-purple-900">Mean AI Confidence</span>
-                    <span className="font-bold text-purple-800">
+                  <div className="flex justify-between items-center p-3 bg-muted/60 rounded-lg border border-border">
+                    <span className="font-medium text-muted-foreground">Mean AI Confidence</span>
+                    <span className="font-bold text-foreground">
                       {dashboardData?.stats.aiAccuracy != null ? `${dashboardData.stats.aiAccuracy}%` : '—'}
                     </span>
                   </div>
@@ -1648,14 +1461,14 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
 
           {/* Charts: Scan Trends and User Growth */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card className="shadow-lg border-2 border-slate-300">
-              <CardHeader className="bg-slate-200 border-b border-slate-300">
+            <Card className="border border-border">
+              <CardHeader className="border-b border-border">
                 <CardTitle className="flex items-center gap-2">
-                  <Activity className="w-5 h-5 text-blue-700" />
-                  <span className="text-slate-900">Scan Trends (Last 7 Days)</span>
+                  <Activity className="w-5 h-5 text-muted-foreground" />
+                  <span className="text-foreground">Scan Trends (Last 7 Days)</span>
                 </CardTitle>
               </CardHeader>
-              <CardContent className="p-6 bg-white">
+              <CardContent className="p-6 bg-card">
                 <div className="h-64">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={scanTrendData} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
@@ -1671,14 +1484,14 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
               </CardContent>
             </Card>
 
-            <Card className="shadow-lg border-2 border-slate-300">
-              <CardHeader className="bg-slate-200 border-b border-slate-300">
+            <Card className="border border-border">
+              <CardHeader className="border-b border-border">
                 <CardTitle className="flex items-center gap-2">
-                  <Users className="w-5 h-5 text-green-700" />
-                  <span className="text-slate-900">User Growth (YTD)</span>
+                  <Users className="w-5 h-5 text-muted-foreground" />
+                  <span className="text-foreground">User Growth (YTD)</span>
                 </CardTitle>
               </CardHeader>
-              <CardContent className="p-6 bg-white">
+              <CardContent className="p-6 bg-card">
                 <div className="h-64">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={userGrowthData} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
@@ -1706,29 +1519,29 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
         <div className="space-y-6">
           {/* System Health Overview */}
           <Card className="shadow-lg">
-            <CardHeader className="bg-gradient-to-r from-emerald-50 to-green-100 dark:from-slate-800 dark:to-slate-800">
+            <CardHeader className="bg-muted/50">
               <CardTitle className="flex items-center gap-2">
-                <Shield className="w-5 h-5 text-green-700" />
+                <Shield className="w-5 h-5 text-muted-foreground" />
                 System Health
               </CardTitle>
             </CardHeader>
             <CardContent className="p-6">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="p-4 rounded-lg border bg-white dark:bg-slate-800">
-                  <p className="text-sm text-slate-500">Status</p>
+                <div className="p-4 rounded-lg border bg-card">
+                  <p className="text-sm text-muted-foreground">Status</p>
                   <p className={`text-xl font-semibold ${systemHealth?.status === 'healthy' ? 'text-green-600' : 'text-red-600'}`}>
                     {systemHealth?.status || 'unknown'}
                   </p>
                 </div>
-                <div className="p-4 rounded-lg border bg-white dark:bg-slate-800">
-                  <p className="text-sm text-slate-500">Database</p>
-                  <p className="text-xl font-semibold text-slate-800 dark:text-slate-200">
+                <div className="p-4 rounded-lg border bg-card">
+                  <p className="text-sm text-muted-foreground">Database</p>
+                  <p className="text-xl font-semibold text-foreground">
                     {systemHealth?.services?.database || 'unknown'}
                   </p>
                 </div>
-                <div className="p-4 rounded-lg border bg-white dark:bg-slate-800">
-                  <p className="text-sm text-slate-500">AI Engine</p>
-                  <p className="text-xl font-semibold text-slate-800 dark:text-slate-200">
+                <div className="p-4 rounded-lg border bg-card">
+                  <p className="text-sm text-muted-foreground">AI Engine</p>
+                  <p className="text-xl font-semibold text-foreground">
                     {systemHealth?.services?.ai || 'unknown'}
                   </p>
                 </div>
@@ -1956,8 +1769,8 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
                       <Badge
                         className={
                           on
-                            ? 'bg-green-100 text-green-800 border border-green-300'
-                            : 'bg-slate-100 text-slate-700 border border-slate-300'
+                            ? 'bg-muted/60 text-foreground border border-border'
+                            : 'bg-muted text-foreground border border-border'
                         }
                       >
                         {on == null ? 'unknown' : on ? 'configured' : 'not configured'}
@@ -2015,8 +1828,8 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
                       <Badge
                         className={
                           model.enabled
-                            ? 'bg-green-100 text-green-800 border border-green-300'
-                            : 'bg-red-100 text-red-800 border border-red-300'
+                            ? 'bg-muted/60 text-foreground border border-border'
+                            : 'bg-muted/60 text-red-600 dark:text-red-400 border border-border'
                         }
                       >
                         {model.enabled ? 'Serving' : 'Disabled'}

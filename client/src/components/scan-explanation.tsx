@@ -86,7 +86,7 @@ export default function ScanExplanation({
 
   if (!hasModelResult) {
     return (
-      <p className="text-xs text-slate-500">
+      <p className="text-xs text-muted-foreground">
         No model result on this scan, so there is nothing to show where it looked. Nothing was assessed.
       </p>
     );
@@ -101,7 +101,7 @@ export default function ScanExplanation({
           variant="outline"
           onClick={load}
           disabled={state.kind === 'loading'}
-          className="border-slate-600 text-slate-200"
+          className="border-border text-foreground"
         >
           {state.kind === 'loading' ? (
             <Loader2 className="w-4 h-4 mr-2 animate-spin" />
@@ -110,7 +110,7 @@ export default function ScanExplanation({
           )}
           Where did the model look?
         </Button>
-        <span className="text-xs text-slate-500">
+        <span className="text-xs text-muted-foreground">
           Renders a Grad-CAM overlay from the deployed model. Not a boundary or a measurement.
         </span>
       </div>
@@ -119,17 +119,17 @@ export default function ScanExplanation({
 
   if (state.kind === 'refused') {
     return (
-      <div className="rounded border border-slate-600 bg-slate-900/60 p-3">
-        <p className="text-sm text-slate-200">{state.data.message}</p>
+      <div className="rounded border border-border bg-slate-900/60 p-3">
+        <p className="text-sm text-foreground">{state.data.message}</p>
         {state.status === 503 && (
-          <p className="mt-1 text-xs text-slate-500">The stored result above is unaffected.</p>
+          <p className="mt-1 text-xs text-muted-foreground">The stored result above is unaffected.</p>
         )}
         <Button
           type="button"
           size="sm"
           variant="ghost"
           onClick={() => setState({ kind: 'idle' })}
-          className="mt-2 h-7 px-2 text-xs text-slate-400"
+          className="mt-2 h-7 px-2 text-xs text-muted-foreground"
         >
           Dismiss
         </Button>
@@ -141,7 +141,7 @@ export default function ScanExplanation({
 
   return (
     <div className="space-y-3">
-      <div className="rounded border border-slate-600 bg-black overflow-hidden">
+      <div className="rounded border border-border bg-black overflow-hidden">
         <img
           src={explanation.heatmapPng}
           alt="Grad-CAM overlay showing the regions that most increased the model's score"
@@ -168,7 +168,7 @@ export default function ScanExplanation({
         </div>
       </div>
 
-      <p className="text-xs text-slate-500">
+      <p className="text-xs text-muted-foreground">
         {explanation.method} · model <code className="font-mono">{modelVersion}</code> · generated
         just now from the deployed artifact, not stored with the scan.
       </p>
