@@ -44,6 +44,13 @@ before(async () => {
   try {
     await pool.query('UPDATE users SET role = $1 WHERE id = $2', ['doctor', doctor.id]);
     await pool.query('UPDATE users SET role = $1 WHERE id = $2', ['admin', admin.id]);
+    // The doctor is treating this patient, so the history is theirs to read
+    // whether or not care-relationship enforcement is on.
+    await pool.query(
+      `INSERT INTO appointments (patient_id, doctor_id, appointment_date, appointment_time, type, status)
+       VALUES ($1, $2, now() + interval '1 day', '09:00', 'Consultation', 'scheduled')`,
+      [patient.id, doctor.id]
+    );
     const p = await pool.query(
       `INSERT INTO medical_scans (patient_id, scan_type, result, ai_confidence, triage_level,
                                   predicted_positive, model_version, status, created_at)
@@ -79,6 +86,7 @@ after(async () => {
     const ids = stale.rows.map((r: any) => r.id);
     if (ids.length) {
       await pool.query('DELETE FROM medical_scans WHERE patient_id = ANY($1)', [ids]);
+      await pool.query('DELETE FROM appointments WHERE patient_id = ANY($1) OR doctor_id = ANY($1)', [ids]);
       await pool.query('UPDATE audit_events SET actor_user_id = NULL WHERE actor_user_id = ANY($1)', [ids]);
       await pool.query('DELETE FROM users WHERE id = ANY($1)', [ids]);
     }

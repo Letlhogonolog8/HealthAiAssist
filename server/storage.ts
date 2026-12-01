@@ -36,6 +36,8 @@ export type ScanWithPatient = MedicalScan & {
 /** Narrows a scan listing. Everything here maps to an existing index. */
 export interface ScanQuery {
   status?: string;
+  /** Only these patients' scans. An empty array matches nothing. */
+  patientIds?: number[];
   /**
    * Every status except this one.
    *
@@ -895,11 +897,18 @@ export class DatabaseStorage implements IStorage {
              AND status <> 'cancelled')                                    AS upcoming_appointments,
          (SELECT count(*)::int FROM appointments
            WHERE doctor_id = $1 AND status = 'completed')                  AS appointments_completed,
-         (SELECT count(*)::int FROM medical_scans
-           WHERE doctor_id = $1 AND status <> 'completed')                 AS pending_reports,
-         (SELECT count(*)::int FROM medical_scans
-           WHERE doctor_id = $1
-             AND lower(coalesce(triage_level, '')) IN ('high', 'critical'))  AS critical_cases`,
+         -- Scans of the patients in this doctor's care (the same panel as
+         -- active_patients). These counted medical_scans.doctor_id, which
+         -- almost nothing writes, so both read 0 for real patients.
+         (SELECT count(*)::int FROM medical_scans s
+           WHERE s.patient_id IN (SELECT patient_id FROM appointments WHERE doctor_id = $1
+                                  UNION SELECT patient_id FROM medical_scans WHERE doctor_id = $1)
+             AND s.status IS DISTINCT FROM 'completed')                    AS pending_reports,
+         (SELECT count(*)::int FROM medical_scans s
+           WHERE s.patient_id IN (SELECT patient_id FROM appointments WHERE doctor_id = $1
+                                  UNION SELECT patient_id FROM medical_scans WHERE doctor_id = $1)
+             AND s.status IS DISTINCT FROM 'completed'
+             AND lower(coalesce(s.triage_level, '')) IN ('high', 'critical'))  AS critical_cases`,
       [doctorId]
     );
     const row: any = rows[0] ?? {};
@@ -1021,6 +1030,10 @@ export class DatabaseStorage implements IStorage {
     if (query.statusNot) conditions.push(ne(medicalScans.status, query.statusNot));
     if (query.reviewedSince) conditions.push(gte(medicalScans.reviewedAt, query.reviewedSince));
     if (query.patientId) conditions.push(eq(medicalScans.patientId, query.patientId));
+    if (query.patientIds) {
+      if (query.patientIds.length === 0) return [];
+      conditions.push(inArray(medicalScans.patientId, query.patientIds));
+    }
     if (query.radiologistId) conditions.push(eq(medicalScans.radiologistId, query.radiologistId));
     if (query.doctorId) conditions.push(eq(medicalScans.doctorId, query.doctorId));
     if (query.since) conditions.push(gte(medicalScans.createdAt, query.since));
