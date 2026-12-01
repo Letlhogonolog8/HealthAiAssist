@@ -22,7 +22,11 @@ services:
   name: healthai-assistant
   runtime: node
   plan: free
-  buildCommand: npm install --legacy-peer-deps && npm run build
+  # --include=dev is required, not tidy. Render exposes NODE_ENV=production
+  # during the build, and npm then skips devDependencies: vite (the build),
+  # and tsx and cross-env, which `npm start` runs. Without it the first
+  # Render build failed with "vite: not found" (2026-12-01).
+  buildCommand: npm install --legacy-peer-deps --include=dev && npm run build
   startCommand: npm start
   healthCheckPath: /api/ready
   envVars:
