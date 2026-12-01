@@ -73,6 +73,8 @@ export interface ScanStats {
   completedToday: number;
   /** Rows whose result is still the literal 'Processing'. */
   processing: number;
+  /** Rows not yet signed off by a clinician (status is not 'completed'). */
+  awaitingReview: number;
   cancerDetections: number;
   /** Null when no row has recorded one. Never a placeholder constant. */
   averageProcessingTimeMs: number | null;
@@ -255,7 +257,7 @@ export interface IStorage {
   countUsersByRoles(roles: string[]): Promise<number>;
   countAllUsers(): Promise<number>;
   countCriticalScans(): Promise<number>;
-  getUserRoleCounts(): Promise<{ role: string; count: number; newToday: number }[]>;
+  getUserRoleCounts(): Promise<{ role: string; count: number; newToday: number; mfaEnrolled?: number }[]>;
   /** Scans per calendar day for the last `days` days, oldest first. */
   getScansPerDay(days: number): Promise<Array<{ day: string; scans: number }>>;
   /** Cumulative registered users at the end of each of the last `months` months. */
@@ -327,6 +329,7 @@ export interface IStorage {
       role: string;
       specialization: string | null;
       isActive: boolean | null;
+      mfaEnabled?: boolean | null;
       createdAt: Date | null;
     }>;
     total: number;
@@ -932,7 +935,7 @@ export class DatabaseStorage implements IStorage {
          count(*) FILTER (WHERE status = 'completed')::int               AS total_reviewed,
          count(*) FILTER (WHERE lower(coalesce(triage_level, ''))
                                 IN ('high', 'critical'))::int            AS critical_cases,
-         avg(nullif(replace(ai_confidence, '%', ''), '')::numeric)       AS mean_confidence,
+         avg((CASE WHEN replace(ai_confidence, '%', '') ~ '^[0-9]+([.][0-9]+)?$' THEN replace(ai_confidence, '%', '')::numeric END))       AS mean_confidence,
          percentile_cont(0.5) WITHIN GROUP (
            ORDER BY extract(epoch FROM (reviewed_at - created_at)) / 3600.0
          ) FILTER (WHERE reviewed_at IS NOT NULL
@@ -1000,6 +1003,9 @@ export class DatabaseStorage implements IStorage {
       imageSize: medicalScans.imageSize,
       modelVersion: medicalScans.modelVersion,
       predictedPositive: medicalScans.predictedPositive,
+      aiAgreement: medicalScans.aiAgreement,
+      aiDisagreementReason: medicalScans.aiDisagreementReason,
+      clinicianTriageLevel: medicalScans.clinicianTriageLevel,
       createdAt: medicalScans.createdAt,
       updatedAt: medicalScans.updatedAt,
       reviewedAt: medicalScans.reviewedAt,
@@ -1074,6 +1080,7 @@ export class DatabaseStorage implements IStorage {
           role: users.role,
           specialization: users.specialization,
           isActive: users.isActive,
+          mfaEnabled: users.mfaEnabled,
           createdAt: users.createdAt,
         })
         .from(users)
@@ -1154,9 +1161,11 @@ export class DatabaseStorage implements IStorage {
         today: sql<number>`count(*) filter (where created_at >= current_date)::int`,
         completedToday: sql<number>`count(*) filter (where created_at >= current_date and status = 'completed')::int`,
         processing: sql<number>`count(*) filter (where result = 'Processing')::int`,
+        // Everything not yet signed off by a clinician: the review queue's own predicate.
+        awaitingReview: sql<number>`count(*) filter (where status is distinct from 'completed')::int`,
         cancerDetections: sql<number>`count(*) filter (where result ilike '%cancer%' or result ilike '%malignant%')::int`,
         averageProcessingTimeMs: sql<number | null>`avg(processing_time_ms)`,
-        averageConfidencePct: sql<number | null>`avg(nullif(replace(ai_confidence, '%', ''), '')::numeric)`,
+        averageConfidencePct: sql<number | null>`avg((CASE WHEN replace(ai_confidence, '%', '') ~ '^[0-9]+([.][0-9]+)?$' THEN replace(ai_confidence, '%', '')::numeric END))`,
       })
       .from(medicalScans);
 
@@ -1172,6 +1181,7 @@ export class DatabaseStorage implements IStorage {
       today: totals?.today ?? 0,
       completedToday: totals?.completedToday ?? 0,
       processing: totals?.processing ?? 0,
+      awaitingReview: totals?.awaitingReview ?? 0,
       cancerDetections: totals?.cancerDetections ?? 0,
       averageProcessingTimeMs:
         totals?.averageProcessingTimeMs === null || totals?.averageProcessingTimeMs === undefined
@@ -1233,12 +1243,13 @@ export class DatabaseStorage implements IStorage {
   }
 
   /** One GROUP BY instead of five passes over an in-memory copy of the table. */
-  async getUserRoleCounts(): Promise<{ role: string; count: number; newToday: number }[]> {
+  async getUserRoleCounts(): Promise<{ role: string; count: number; newToday: number; mfaEnrolled?: number }[]> {
     return await (db as any)
       .select({
         role: users.role,
         count: sql<number>`count(*)::int`,
         newToday: sql<number>`count(*) filter (where created_at >= current_date)::int`,
+        mfaEnrolled: sql<number>`count(*) filter (where mfa_enabled)::int`,
       })
       .from(users)
       .groupBy(users.role);
@@ -1708,7 +1719,7 @@ class FallbackStorage implements IStorage {
   async getScanStats(): Promise<ScanStats> {
     return {
       total: 0, pending: 0, completed: 0, today: 0, completedToday: 0,
-      processing: 0, cancerDetections: 0,
+      processing: 0, awaitingReview: 0, cancerDetections: 0,
       averageProcessingTimeMs: null, averageConfidencePct: null, byType: [],
     };
   }

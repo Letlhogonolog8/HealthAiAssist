@@ -1,4 +1,5 @@
 import type { Express, NextFunction, Request, Response } from "express";
+import { preAnalysisLabel, patientScanView } from './pre-analysis-label';
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertUserSchema, insertScanSchema, insertTermSchema, erasureRequests } from "@shared/schema";
@@ -756,6 +757,55 @@ function respondInputRejected(error: InputRejectedError, res: any): void {
   });
 }
 
+/**
+ * Store an upload for a clinician when no automated analysis will run.
+ *
+ * Shared by the two paths that queue a scan without a model result: no consent
+ * on record, and no validated model for the modality. The second stored
+ * nothing at all until 2026-12-01 — the scan entered the manual-review queue
+ * with no image, so the radiologist was asked to read a scan they could not
+ * see. On a deployment with no models serving, that was every upload.
+ *
+ * DICOM is stored de-identified or not at all: the identified original is never
+ * written. De-identification needs the resident inference service.
+ */
+async function storeForClinicianWithoutAi(
+  imageBuffer: Buffer,
+  file: Express.Multer.File,
+  patientId: number,
+  scanType: string,
+  isDicom: boolean
+): Promise<{ imagePath: string | null; storedDeidentified: boolean | null; note: string }> {
+  if (!isDicom) {
+    return { imagePath: await persistScanImage(imageBuffer, file, patientId, scanType), storedDeidentified: null, note: '' };
+  }
+  try {
+    const { deidentifyDicom } = await import('./inference-client');
+    const clean = await deidentifyDicom(imageBuffer);
+    if (clean) {
+      const imagePath = await persistScanImage(
+        clean.deidentifiedObject,
+        { ...file, mimetype: 'application/dicom' } as Express.Multer.File,
+        patientId,
+        scanType
+      );
+      return { imagePath, storedDeidentified: true, note: '' };
+    }
+    return {
+      imagePath: null,
+      storedDeidentified: false,
+      note: ' The DICOM object was not stored: de-identification needs the resident inference service (INFERENCE_URL), and the identified original is never written.',
+    };
+  } catch (error) {
+    console.error('De-identification failed; not storing the identified DICOM:', error);
+    return {
+      imagePath: null,
+      storedDeidentified: false,
+      note: ' The DICOM object was not stored: de-identification failed, and the identified original is never written.',
+    };
+  }
+}
+
 async function respondModelUnavailable(
   error: ModelUnavailableError,
   req: Request,
@@ -769,13 +819,26 @@ async function respondModelUnavailable(
     const patientId = patientIdStr ? parseInt(patientIdStr) : ((req.session as any)?.user?.id);
 
     if (patientId && !isNaN(patientId)) {
+      const file = (req as any).file as Express.Multer.File | undefined;
+      let stored: Awaited<ReturnType<typeof storeForClinicianWithoutAi>> = { imagePath: null, storedDeidentified: null, note: '' };
+      if (file?.buffer?.length) {
+        const verdict = await verifyUpload(file.buffer);
+        stored = await storeForClinicianWithoutAi(
+          file.buffer, file, patientId, error.scanType, verdict.detected === 'application/dicom'
+        );
+      }
       const saved = await storage.createScan({
         patientId,
         scanType: error.scanType,
+        imagePath: stored.imagePath,
+        imageSize: file?.size ?? null,
         result: 'Awaiting manual review - automated analysis unavailable',
-        aiConfidence: 'N/A',
+        // Null, not 'N/A'. No model ran, so there is no confidence; and the
+        // string broke every statistics query that averages this column.
+        aiConfidence: null,
         status: 'pending_manual_review',
-        notes: `Automated analysis did not run: ${error.reason}`
+        notes: `Automated analysis did not run: ${error.reason}${stored.note}`,
+        ...(stored.storedDeidentified !== null ? { storedDeidentified: stored.storedDeidentified } : {}),
       } as any);
       scanId = (saved as any)?.id;
     }
@@ -2311,60 +2374,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const scans = await storage.getScans(scansPatientId);
-      res.json(scans);
+      // A patient sees reviewed results only; see patientScanView.
+      res.json(currentUser?.role === 'patient' ? scans.map(patientScanView) : scans);
     } catch (error) {
       res.status(500).json({ error: "Internal server error" });
     }
   });
 
-  app.post("/api/scans", requireAuth, validateInput, async (req, res) => {
-    try {
-      const result = insertScanSchema.safeParse(req.body);
-      if (!result.success) {
-        return res.status(400).json({ error: "Invalid input" });
-      }
-
-      const scan = await storage.createScan(result.data);
-      res.json(scan);
-    } catch (error) {
-      res.status(500).json({ error: "Internal server error" });
-    }
-  });
-
-  app.patch("/api/scans/:id", requireAuth, validateInput, async (req: AuthenticatedRequest, res) => {
-    try {
-      const id = parseInt(req.params.id);
-      if (isNaN(id)) {
-        return res.status(400).json({ error: "Invalid scan ID" });
-      }
-      
-      // One indexed lookup by primary key. This used to load every scan in
-      // the database and run .find() over the array to reach one row.
-      const existingScan = await storage.getScanById(id);
-      
-      if (!existingScan) {
-        return res.status(404).json({ error: "Scan not found" });
-      }
-      
-      const currentUser = req.session?.user;
-      
-      // Allow updates if user is medical staff or owns the scan
-      const canUpdate = ['doctor', 'radiologist'].includes(currentUser?.role) || 
-                       (currentUser?.role === 'patient' && existingScan.patientId === currentUser.id);
-      
-      if (!canUpdate) {
-        return res.status(403).json({ error: "Not authorized to update this scan" });
-      }
-      
-      const scan = await storage.updateScan(id, req.body);
-      if (!scan) {
-        return res.status(404).json({ error: "Scan not found" });
-      }
-      res.json(scan);
-    } catch (error) {
-      res.status(500).json({ error: "Internal server error" });
-    }
-  });
+  /*
+   * POST /api/scans and PATCH /api/scans/:id were removed on 2026-12-01.
+   *
+   * POST let any signed-in user, a patient included, create a scan row with
+   * any content: any patientId, any result, any confidence. PATCH wrote the
+   * request body straight into the row, so a patient could set their own scan
+   * to 'completed' with findings and a reviewer of their choosing, a forged
+   * clinical review. Nothing in the client called either. Scans are created
+   * by POST /api/scans/analyze and reviewed by
+   * POST /api/radiologist/scans/:id/report, both of which validate.
+   */
 
   app.delete("/api/scans/:id", auditLog('DELETE_SCAN'), requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
@@ -2421,6 +2448,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({
         totalUsers,
         activeScans: scanStats.processing,
+        awaitingReview: scanStats.awaitingReview,
         dailyScans: scanStats.today,
         criticalAlerts,
 
@@ -2530,6 +2558,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // reported as "active users" whether anyone was signed in or not.
         activeUsers: signedIn,
         newUsersToday: roleCounts.reduce((sum, row) => sum + row.newToday, 0),
+
+        // MFA readiness: enforcement locks out any staff account that has not
+        // enrolled, so the admin needs this count before switching it on.
+        staffTotal: roleCounts.filter((r) => r.role !== 'patient').reduce((sum, r) => sum + r.count, 0),
+        staffMfaEnrolled: roleCounts.filter((r) => r.role !== 'patient').reduce((sum, r) => sum + (r.mfaEnrolled ?? 0), 0),
+        mfaEnforced: (process.env.MFA_ENFORCE || '').toLowerCase() === 'true',
 
         // `loginRate: 85` and `avgSessionTime: 24` were literals under a comment
         // saying real metrics were to be integrated later. Neither is derivable
@@ -2890,11 +2924,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
            * is the honest answer -- and a radiologist triaging a queue needs to
            * see which rows are flagged before opening them.
            */
+          // From the structured call, not the stored sentence, which on older
+          // rows reads "... Cancer detected - high risk".
           aiPrediction: awaitingManualReview
             ? 'No AI result - automated analysis unavailable'
-            : (scan.result && scan.result !== 'Processing'
-                ? scan.result
-                : 'Analysis in progress'),
+            : scan.predictedPositive != null
+              ? preAnalysisLabel(scan)
+              : (scan.result && scan.result !== 'Processing' ? 'Model result recorded' : 'Analysis in progress'),
           // Null, not 0. A scan no model has scored has no confidence; drawing
           // that as "0%" states the model was certain the finding was absent.
           aiConfidence: (typeof scan.aiConfidence === 'string' && scan.aiConfidence.trim() !== '')
@@ -2912,7 +2948,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           // Was the literal 'Johnson' on every row. There is no referring-doctor
           // field on a scan, so the honest answer is that it is not recorded.
           referringDoctor: null,
-          notes: scan.notes
+          notes: scan.notes,
+          // Which model produced the pre-analysis, so the review screen can say
+          // so. Null where no model ran.
+          modelVersion: awaitingManualReview ? null : (scan.modelVersion ?? null),
+          /** Whether a model made a call the clinician must agree or disagree with. */
+          modelRan: !awaitingManualReview && scan.predictedPositive != null,
         };
       });
 
@@ -2970,7 +3011,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           // as "0% accurate" rather than "not recorded".
           aiConfidencePct: (typeof scan.aiConfidence === 'string' && scan.aiConfidence.trim() !== '')
             ? (Number.parseFloat(scan.aiConfidence.replace('%', '')) || null)
-            : null
+            : null,
+          modelVersion: scan.modelVersion ?? null,
+          aiAgreement: scan.aiAgreement ?? null,
+          aiDisagreementReason: scan.aiDisagreementReason ?? null,
+          triageLevel: scan.triageLevel ?? null,
+          clinicianTriageLevel: scan.clinicianTriageLevel ?? null,
         }));
 
       res.json(completed);
@@ -3375,26 +3421,46 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/patient/scans/:id", auditLog('READ_PATIENT_SCANS'), requireAuth, requirePatientAccess, async (req, res) => {
+  // requireCareRelationship as on the appointments route beside it: a
+  // clinician reads the scans of patients in their care.
+  app.get("/api/patient/scans/:id", auditLog('READ_PATIENT_SCANS'), requireAuth, requirePatientAccess, requireCareRelationship((req) => parseInt(req.params.id, 10)), async (req, res) => {
     try {
       const patientId = parseInt(req.params.id);
       if (isNaN(patientId)) {
         return res.status(400).json({ error: "Invalid patient ID" });
       }
       const scans = await storage.getScans(patientId);
-      
+
+      // A patient reading their own history sees reviewed results only.
+      if ((req as any).session?.user?.role === 'patient') {
+        return res.json(scans.map(patientScanView));
+      }
+
       const scanHistory = scans.map(scan => ({
         id: scan.id,
         type: scan.scanType,
         date: scan.createdAt,
         result: scan.result,
         confidence: scan.aiConfidence,
-        status: scan.result === 'Processing' ? 'pending' : 'completed',
+        // The recorded status. Was derived from whether the result read
+        // 'Processing', so an analysed scan nobody had reviewed was "completed".
+        status: scan.status === 'completed' ? 'completed' : 'pending',
         notes: scan.notes,
+        preAnalysis: preAnalysisLabel(scan as any),
+        modelVersion: scan.modelVersion ?? null,
+        reviewedAt: scan.reviewedAt ?? null,
+        findings: scan.findings || null,
+        recommendations: scan.recommendations || null,
+        aiAgreement: (scan as any).aiAgreement ?? null,
+        aiDisagreementReason: (scan as any).aiDisagreementReason ?? null,
+        clinicianTriageLevel: (scan as any).clinicianTriageLevel ?? null,
+        hasImage: Boolean(scan.imagePath),
         aiAnalysis: {
           processed: scan.result !== 'Processing',
-          findings: scan.result !== 'Processing' ? [scan.result] : ['Analysis in progress'],
-          triageLevel: (scan.result || '').toLowerCase().includes('normal') ? 'low' : 'medium'
+          findings: scan.result !== 'Processing' ? [preAnalysisLabel(scan as any)] : ['Analysis in progress'],
+          // Was derived by searching the result sentence for "normal", which
+          // "abnormal" contains. The level the analysis recorded is the answer.
+          triageLevel: scan.triageLevel ?? null
         }
       }));
 
@@ -4149,40 +4215,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // Stored for the clinician, de-identified if it is DICOM. The identified
         // object is never written: when it cannot be de-identified (no resident
         // service), nothing is stored and the row says so.
-        let imagePathNoAi: string | null = null;
-        let storedDeidentifiedNoAi: boolean | null = null;
-        let notesNoAi = 'Automated analysis did not run: no consent on record for AI image analysis.';
-        if (verdict.detected === 'application/dicom') {
-          try {
-            const { deidentifyDicom } = await import('./inference-client');
-            const clean = await deidentifyDicom(imageBuffer);
-            if (clean) {
-              imagePathNoAi = await persistScanImage(
-                clean.deidentifiedObject,
-                { ...file, mimetype: 'application/dicom' } as Express.Multer.File,
-                patientId,
-                scanType
-              );
-              storedDeidentifiedNoAi = true;
-            } else {
-              storedDeidentifiedNoAi = false;
-              notesNoAi += ' The DICOM object was not stored: de-identification needs the resident inference service (INFERENCE_URL), and the identified original is never written.';
-            }
-          } catch (error) {
-            console.error('De-identification failed; not storing the identified DICOM:', error);
-            storedDeidentifiedNoAi = false;
-            notesNoAi += ' The DICOM object was not stored: de-identification failed, and the identified original is never written.';
-          }
-        } else {
-          imagePathNoAi = await persistScanImage(imageBuffer, file, patientId, scanType);
-        }
+        const storedNoAi = await storeForClinicianWithoutAi(
+          imageBuffer, file, patientId, scanType, verdict.detected === 'application/dicom'
+        );
+        const imagePathNoAi = storedNoAi.imagePath;
+        const storedDeidentifiedNoAi = storedNoAi.storedDeidentified;
+        const notesNoAi =
+          'Automated analysis did not run: no consent on record for AI image analysis.' + storedNoAi.note;
         const queued = await storage.createScan({
           patientId,
           scanType,
           imagePath: imagePathNoAi,
           imageSize: file.size ?? imageBuffer.length,
           result: 'Awaiting clinician review - automated analysis not consented',
-          aiConfidence: 'N/A',
+          aiConfidence: null,
           status: 'pending_manual_review',
           notes: notesNoAi,
           inputSource: verdict.detected === 'application/dicom' ? 'dicom' : 'raster',
@@ -4310,9 +4356,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         scanType: scanType,
         imagePath,
         imageSize: file.size ?? imageBuffer.length,
-        result: analysisResult.resultText ?? (analysisResult.hasCancer ?
-          `${analysisResult.cancerType || 'Abnormal findings'} detected - ${analysisResult.triageLevel} risk` :
-          "No abnormal findings detected"),
+        // Never "<cancer type> detected - high risk": a classifier's threshold
+        // decision is not a diagnosis. See server/pre-analysis-label.ts.
+        result: analysisResult.resultText ?? preAnalysisLabel({
+          predictedPositive: analysisResult.hasCancer,
+          triageLevel: analysisResult.triageLevel ?? null,
+        }),
         aiConfidence: `${Math.round(analysisResult.confidence)}%`,
         // Pin the model that produced this. Models get retrained and thresholds
         // move, so without it a stored result cannot be explained or reproduced
@@ -4419,6 +4468,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         'Your scan has been analysed and is queued for clinician review.',
         '/'
       );
+
+      if (req.session!.user!.role === 'patient') {
+        return res.json({
+          success: true,
+          awaitingClinicianReview: true,
+          scan: patientScanView(savedScan),
+          message:
+            'Your scan has been received. A clinician will review it, and the ' +
+            'result appears in My results once they have.',
+        });
+      }
 
       res.json({
         success: true,
@@ -6046,6 +6106,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
             role: user.role,
             specialization: user.specialization,
             isActive: user.isActive !== false,
+            // Whether this account has enrolled a second factor. Staff must
+            // all be enrolled before MFA_ENFORCE can be switched on without
+            // locking anyone out.
+            mfaEnabled: user.mfaEnabled === true,
             createdAt: user.createdAt
           })),
           // Attached to the array so the existing client, which treats the body
@@ -6293,13 +6357,58 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: 'Scan not found' });
       }
 
+      /**
+       * The clinician's assessment of the model's pre-analysis.
+       *
+       * Required whenever a model actually produced a call on this scan: a
+       * clinician-in-the-loop record has to say whether the human accepted the
+       * AI result, and a disagreement has to say why, or the override is
+       * invisible afterwards. Where no model ran there is nothing to agree
+       * with, so the server records 'no_ai_result' itself and refuses a client
+       * claiming otherwise. Validated before any write, like the outcome.
+       */
+      const { aiAgreement, disagreementReason, clinicianTriageLevel } = req.body ?? {};
+      const modelRan =
+        scan.status !== 'pending_manual_review' &&
+        (scan.predictedPositive !== null && scan.predictedPositive !== undefined);
+      if (modelRan) {
+        if (aiAgreement !== 'agree' && aiAgreement !== 'disagree') {
+          return res.status(400).json({
+            error: 'Say whether you agree with the AI pre-analysis',
+            field: 'aiAgreement',
+            allowed: ['agree', 'disagree'],
+          });
+        }
+        if (aiAgreement === 'disagree' && !(typeof disagreementReason === 'string' && disagreementReason.trim())) {
+          return res.status(400).json({
+            error: 'A disagreement needs a reason, so it can be learned from',
+            field: 'disagreementReason',
+          });
+        }
+      } else if (aiAgreement !== undefined && aiAgreement !== null && aiAgreement !== 'no_ai_result') {
+        return res.status(400).json({
+          error: 'No model produced a result on this scan, so there is nothing to agree or disagree with',
+          field: 'aiAgreement',
+        });
+      }
+      const TRIAGE = ['low', 'medium', 'high'];
+      const hasOverride = clinicianTriageLevel !== undefined && clinicianTriageLevel !== null && clinicianTriageLevel !== '';
+      if (hasOverride && !TRIAGE.includes(clinicianTriageLevel)) {
+        return res.status(400).json({ error: 'Invalid priority', field: 'clinicianTriageLevel', allowed: TRIAGE });
+      }
+
       const updated = await storage.updateScan(scanId, {
         findings,
         recommendations: recommendation,
         radiologistId: req.session!.user!.id,
         status: 'completed',
         reviewedAt: new Date(),
-      });
+        aiAgreement: modelRan ? aiAgreement : 'no_ai_result',
+        aiDisagreementReason: modelRan && aiAgreement === 'disagree' ? String(disagreementReason).trim() : null,
+        // Only an actual change is an override; repeating the model's level is not.
+        clinicianTriageLevel:
+          hasOverride && clinicianTriageLevel !== (scan.triageLevel ?? null) ? clinicianTriageLevel : null,
+      } as any);
 
       if (!updated) {
         return res.status(404).json({ error: 'Scan not found' });
@@ -6357,99 +6466,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Handle critical case actions
-  app.post("/api/doctor/patients/:id/critical-action", requireAuth, requireMedicalAccess, async (req, res) => {
-    try {
-      const patientId = parseInt(req.params.id);
-      const { action } = req.body;
-      
-      if (isNaN(patientId)) {
-        return res.status(400).json({ error: "Invalid patient ID" });
-      }
-
-      // Get patient info
-      const patient = await storage.getUser(patientId);
-      if (!patient) {
-        return res.status(404).json({ error: "Patient not found" });
-      }
-
-      let message = '';
-      let result = null;
-      
-      switch (action) {
-        case 'schedule_urgent':
-          try {
-            // Create urgent appointment
-            const tomorrow = new Date();
-            tomorrow.setDate(tomorrow.getDate() + 1);
-            
-            const appointmentData = {
-              patientId: patientId,
-              doctorId: (req.session as any).user.id,
-              date: tomorrow.toISOString().split('T')[0],
-              time: '09:00 AM',
-              type: 'Urgent Consultation',
-              status: 'scheduled',
-              reason: 'Critical case requiring immediate attention',
-              priority: 'urgent'
-            };
-            
-            // Insert appointment directly into database
-            const query = `
-              INSERT INTO appointments (patient_id, doctor_id, appointment_date, appointment_time, type, status, reason)
-              VALUES (?, ?, ?, ?, ?, ?, ?)
-            `;
-            
-            await new Promise((resolve, reject) => {
-              (storage as any).db.run(query, [
-                appointmentData.patientId,
-                appointmentData.doctorId,
-                appointmentData.date,
-                appointmentData.time,
-                appointmentData.type,
-                appointmentData.status,
-                appointmentData.reason
-              ], function(this: any, err: any) {
-                if (err) reject(err);
-                else resolve({ id: this.lastID });
-              });
-            });
-            
-            message = `Urgent appointment scheduled for ${tomorrow.toLocaleDateString()} at 09:00 AM`;
-          } catch (appointmentError) {
-            console.error('Error creating appointment:', appointmentError);
-            message = 'Urgent appointment request logged - manual scheduling required';
-          }
-          break;
-          
-        case 'contact_patient':
-          message = `Contact initiated for ${patient.fullName} - Follow up within 2 hours`;
-          break;
-          
-        case 'refer_specialist':
-          message = `Specialist referral created for ${patient.fullName} - Oncology consultation recommended`;
-          break;
-          
-        default:
-          message = 'Action processed successfully';
-      }
-
-      res.json({
-        success: true,
-        message,
-        action,
-        patientId,
-        patientName: patient.fullName,
-        result
-      });
-    } catch (error) {
-      console.error('Error handling critical case:', error);
-      res.status(500).json({ 
-        error: 'Failed to handle critical case',
-        details: error instanceof Error ? error.message : 'Unknown error'
-      });
-    }
-  });
+  /*
+   * POST /api/doctor/patients/:id/critical-action was removed on 2026-12-01.
+   * Nothing called it. It answered "Contact initiated ... follow up within 2
+   * hours" and "Specialist referral created ... Oncology consultation
+   * recommended" while doing neither, inserted its urgent appointment with
+   * SQLite syntax (`db.run` with ? placeholders) that cannot run on Postgres,
+   * reported success when that failed, and checked no care relationship.
+   */
 
   // Check available time slots endpoint
   app.get("/api/doctor/appointments/available-slots", requireAuth, requireMedicalAccess, async (req, res) => {

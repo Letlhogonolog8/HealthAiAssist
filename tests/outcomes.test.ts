@@ -298,7 +298,9 @@ describe('consent to automated analysis', { timeout: TIMEOUT }, () => {
 
     // The whole point: an absent result must never read as a negative one.
     assert.equal(res.json.scan.predictedPositive ?? null, null);
-    assert.equal(res.json.scan.aiConfidence, 'N/A');
+    // No confidence at all. Was the string 'N/A', which also broke every
+    // statistics query that averages the column (fixed 2026-12-01).
+    assert.equal(res.json.scan.aiConfidence, null);
     assert.doesNotMatch(
       String(res.json.scan.result),
       /no abnormal|normal|negative|clear/i,

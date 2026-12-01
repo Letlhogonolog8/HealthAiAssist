@@ -78,6 +78,12 @@ export default function GoogleAIScannerFixed() {
     skin: 'Dermoscopy or clinical photograph',
   };
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
+  /**
+   * A patient's upload, acknowledged. The server withholds the model's result
+   * from patients (it is decision support for a clinician), so a patient sees
+   * that the scan arrived and what happens next — never a verdict.
+   */
+  const [received, setReceived] = useState<{ id: number; message: string } | null>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -120,13 +126,19 @@ export default function GoogleAIScannerFixed() {
         return;
       }
 
-      setAnalysisResult(outcome.body);
       queryClient.invalidateQueries({ queryKey: ['/api/scans'] });
+      if ((outcome.body as any)?.awaitingClinicianReview) {
+        setAnalysisResult(null);
+        setReceived({ id: (outcome.body as any).scan?.id, message: (outcome.body as any).message });
+        toast({ title: 'Scan received', description: 'A clinician will review it.' });
+        return;
+      }
+      setAnalysisResult(outcome.body);
       toast({
         // Said "analyzed using Google's AI". The scan goes to
         // /api/scans/analyze, which runs this project's own models.
         title: "Pre-analysis ready",
-        description: "A clinician will review this result before it is final.",
+        description: "Decision support for your review, not a diagnosis.",
       });
     },
     onError: (error) => {
@@ -350,6 +362,19 @@ export default function GoogleAIScannerFixed() {
         </CardContent>
       </Card>
 
+      {received && (
+        <Card>
+          <CardContent className="flex flex-col items-start gap-3 p-6 sm:flex-row sm:items-center">
+            <CheckCircle className="h-8 w-8 shrink-0 text-primary" />
+            <div className="flex-1">
+              <p className="font-medium text-foreground">Scan received{received.id ? ` (reference #${String(received.id).padStart(4, '0')})` : ''}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{received.message}</p>
+            </div>
+            <Button variant="outline" onClick={() => setReceived(null)}>Upload another</Button>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Enhanced Analysis Results */}
       {analysisResult && (
         <div className="space-y-4">
@@ -374,8 +399,13 @@ export default function GoogleAIScannerFixed() {
               subtitle: "Health AI-powered medical image analysis completed",
               confidence: analysisResult.analysis.confidence,
               triageLevel: analysisResult.analysis.triageLevel,
-              primaryFinding: analysisResult.analysis.hasCancer ? 'Abnormal findings detected' : 'Normal',
-              cancerType: analysisResult.analysis.cancerType ? `${analysisResult.analysis.cancerType} Cancer` : 'No abnormal findings detected',
+              // A threshold decision, worded as one. These read "Abnormal
+              // findings detected" / "Normal" and "<type> Cancer", which made
+              // "Melanoma/Skin Cancer Cancer": a diagnosis no classifier makes.
+              primaryFinding: String(analysisResult.analysis.triageLevel ?? '').toLowerCase() === 'medium'
+                ? 'Indeterminate: model uncertain'
+                : analysisResult.analysis.hasCancer ? 'Flagged for priority review' : 'Not flagged by the model',
+              cancerType: 'Decision support for clinician review. Not a diagnosis.',
               scanType: analysisResult?.scan?.scanType || scanType || 'mri',
               analysisDate: analysisResult?.scan?.createdAt ? new Date(analysisResult.scan.createdAt).toLocaleString('en-US', {
                 year: 'numeric',
