@@ -23,7 +23,11 @@ services:
     # no copy here every modality reads 'unknown' and every scan is refused.
     # fetch-models.sh verifies each file's full SHA-256, so both services hold
     # byte-identical copies of the measured artifact or the build fails.
-    buildCommand: npm install --legacy-peer-deps && npm run build && bash scripts/fetch-models.sh
+    # --include=dev is required, not tidy. Render exposes NODE_ENV=production
+    # during the build, and npm then skips devDependencies: vite (the build),
+    # and tsx and cross-env, which `npm start` runs. Without it the first
+    # Render build failed with "vite: not found" (2026-12-01).
+    buildCommand: npm install --legacy-peer-deps --include=dev && npm run build && bash scripts/fetch-models.sh
     startCommand: npm start
 
     healthCheckPath: /api/ready
