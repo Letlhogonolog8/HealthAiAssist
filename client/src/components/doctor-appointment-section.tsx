@@ -115,13 +115,13 @@ export function DoctorAppointmentSection({ user }: { user: any }) {
         <div className="space-y-4">
           {appointments && appointments.length > 0 ? (
             appointments.map((appointment) => (
-              <div key={appointment.id} className="flex items-center justify-between p-4 border rounded-lg bg-gradient-to-r from-white to-blue-50 dark:from-gray-800 dark:to-blue-900/20">
+              <div key={appointment.id} className="flex items-center justify-between p-4 border rounded-lg bg-card">
                 <div className="flex items-center space-x-4">
                   <div className="p-2 bg-blue-100 dark:bg-blue-900/30 rounded-full">
                     <Activity className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                   </div>
                   <div>
-                    <h4 className="font-medium text-slate-900 dark:text-white">{appointment.patientName}</h4>
+                    <h4 className="font-medium text-foreground dark:text-foreground">{appointment.patientName}</h4>
                     <div className="flex items-center text-sm text-muted-foreground">
                       <Clock className="h-3 w-3 mr-1" />
                       {appointment.time} - {new Date(appointment.date).toLocaleDateString()}
@@ -172,7 +172,7 @@ export function DoctorAppointmentSection({ user }: { user: any }) {
                     size="sm"
                     onClick={() => deleteAppointment.mutate(appointment.id)}
                     disabled={deleteAppointment.isPending}
-                    className="text-muted-foreground hover:text-red-600 border-slate-200 dark:border-slate-700 hover:border-red-300"
+                    className="text-muted-foreground hover:text-red-600 border-border hover:border-red-300"
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
@@ -229,7 +229,7 @@ export function DoctorAppointmentSection({ user }: { user: any }) {
             ))
           ) : (
             <div className="text-center py-8 text-muted-foreground">
-              <Calendar className="h-12 w-12 mx-auto mb-4 text-gray-400" />
+              <Calendar className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
               <p className="text-lg font-medium">No appointments scheduled for today</p>
               <p className="text-sm">Check back later or review upcoming appointments</p>
             </div>

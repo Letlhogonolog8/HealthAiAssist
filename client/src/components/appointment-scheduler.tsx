@@ -300,14 +300,14 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
       </Card>
 
       {/* Header */}
-      <Card className="bg-gradient-to-r from-slate-700 to-slate-900 text-white">
+      <Card className="border-b border-border bg-muted/50 text-foreground">
         <CardHeader>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <CalendarIcon className="w-8 h-8" />
               <div>
                 <CardTitle className="text-2xl">Schedule Appointment</CardTitle>
-                <CardDescription className="text-slate-200">
+                <CardDescription className="text-foreground">
                   Book your appointment with our medical professionals
                 </CardDescription>
               </div>
@@ -334,14 +334,14 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
               <div key={stepNum} className="flex items-center">
                 <div className={`w-10 h-10 rounded-full flex items-center justify-center font-semibold ${
                   step >= stepNum 
-                    ? 'bg-slate-600 text-white' 
-                    : 'bg-slate-200 text-slate-600'
+                    ? 'bg-muted text-foreground' 
+                    : 'bg-muted text-muted-foreground'
                 }`}>
                   {step > stepNum ? <CheckCircle className="w-5 h-5" /> : stepNum}
                 </div>
                 {stepNum < 4 && (
                   <div className={`w-16 h-1 mx-2 ${
-                    step > stepNum ? 'bg-slate-600' : 'bg-slate-200'
+                    step > stepNum ? 'bg-muted' : 'bg-muted'
                   }`} />
                 )}
               </div>
@@ -349,7 +349,7 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
           </div>
           
           <div className="text-center">
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-muted-foreground">
               Step {step} of 4: {
                 step === 1 ? 'Select Professional Type' :
                 step === 2 ? 'Choose Professional' :
@@ -378,15 +378,15 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
               <Card 
                 className={`cursor-pointer transition-all hover:shadow-md ${
                   selectedRole === 'doctor' 
-                    ? 'ring-2 ring-slate-600 bg-slate-50' 
-                    : 'hover:bg-slate-50'
+                    ? 'ring-2 ring-slate-600 bg-muted/50' 
+                    : 'hover:bg-muted/50'
                 }`}
                 onClick={() => setSelectedRole('doctor')}
               >
                 <CardContent className="p-6 text-center">
-                  <Stethoscope className="w-12 h-12 mx-auto mb-4 text-slate-600" />
+                  <Stethoscope className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
                   <h3 className="text-lg font-semibold mb-2">Doctor</h3>
-                  <p className="text-sm text-slate-600">
+                  <p className="text-sm text-muted-foreground">
                     General consultations, follow-ups, and medical evaluations
                   </p>
                 </CardContent>
@@ -395,15 +395,15 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
               <Card 
                 className={`cursor-pointer transition-all hover:shadow-md ${
                   selectedRole === 'radiologist' 
-                    ? 'ring-2 ring-slate-600 bg-slate-50' 
-                    : 'hover:bg-slate-50'
+                    ? 'ring-2 ring-slate-600 bg-muted/50' 
+                    : 'hover:bg-muted/50'
                 }`}
                 onClick={() => setSelectedRole('radiologist')}
               >
                 <CardContent className="p-6 text-center">
-                  <UserCheck className="w-12 h-12 mx-auto mb-4 text-slate-600" />
+                  <UserCheck className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
                   <h3 className="text-lg font-semibold mb-2">Radiologist</h3>
-                  <p className="text-sm text-slate-600">
+                  <p className="text-sm text-muted-foreground">
                     Medical imaging, scan reviews, and diagnostic consultations
                   </p>
                 </CardContent>
@@ -414,7 +414,7 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
               <Button 
                 onClick={() => setStep(2)}
                 disabled={!selectedRole}
-                className="bg-slate-600 hover:bg-slate-700"
+                className="bg-muted hover:bg-muted"
               >
                 Next: Choose Professional
               </Button>
@@ -439,7 +439,7 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
             {loadingProfessionals ? (
               <div className="space-y-3">
                 {[1, 2, 3].map(i => (
-                  <div key={i} className="h-20 bg-slate-200 rounded-lg animate-pulse" />
+                  <div key={i} className="h-20 bg-muted rounded-lg animate-pulse" />
                 ))}
               </div>
             ) : filteredProfessionals.length > 0 ? (
@@ -449,28 +449,28 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
                     key={professional.id}
                     className={`cursor-pointer transition-all hover:shadow-md ${
                       selectedProfessional?.id === professional.id
-                        ? 'ring-2 ring-slate-600 bg-slate-50'
-                        : 'hover:bg-slate-50'
+                        ? 'ring-2 ring-slate-600 bg-muted/50'
+                        : 'hover:bg-muted/50'
                     }`}
                     onClick={() => setSelectedProfessional(professional)}
                   >
                     <CardContent className="p-4">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-4">
-                          <div className="w-12 h-12 bg-slate-600 rounded-full flex items-center justify-center text-white font-semibold">
+                          <div className="w-12 h-12 bg-muted rounded-full flex items-center justify-center text-foreground font-semibold">
                             {professional.name.split(' ').map(n => n[0]).join('')}
                           </div>
                           <div>
-                            <h3 className="font-semibold text-slate-900">{professional.name}</h3>
-                            <p className="text-sm text-slate-600">{professional.specialty}</p>
-                            <p className="text-xs text-slate-500 capitalize">{professional.role}</p>
+                            <h3 className="font-semibold text-foreground">{professional.name}</h3>
+                            <p className="text-sm text-muted-foreground">{professional.specialty}</p>
+                            <p className="text-xs text-muted-foreground capitalize">{professional.role}</p>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
                           <Badge 
                             className={professional.available 
-                              ? 'bg-green-100 text-green-800 border-green-300' 
-                              : 'bg-red-100 text-red-800 border-red-300'
+                              ? 'bg-muted/60 text-foreground border-border' 
+                              : 'bg-muted/60 text-red-800 border-border'
                             }
                           >
                             {professional.available ? 'Available' : 'Busy'}
@@ -483,8 +483,8 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
               </div>
             ) : (
               <div className="text-center py-8">
-                <AlertCircle className="w-12 h-12 mx-auto mb-4 text-slate-400" />
-                <p className="text-slate-600">No {selectedRole}s available at the moment</p>
+                <AlertCircle className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
+                <p className="text-muted-foreground">No {selectedRole}s available at the moment</p>
               </div>
             )}
 
@@ -498,7 +498,7 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
               <Button 
                 onClick={() => setStep(3)}
                 disabled={!selectedProfessional}
-                className="bg-slate-600 hover:bg-slate-700"
+                className="bg-muted hover:bg-muted"
               >
                 Next: Select Date & Time
               </Button>
@@ -553,7 +553,7 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
                   loadingSlots ? (
                     <div className="space-y-2">
                       {[1, 2, 3].map(i => (
-                        <div key={i} className="h-10 bg-slate-200 rounded animate-pulse" />
+                        <div key={i} className="h-10 bg-muted rounded animate-pulse" />
                       ))}
                     </div>
                   ) : availableSlots && availableSlots.length > 0 ? (
@@ -566,26 +566,26 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
                             size="sm"
                             onClick={() => setSelectedTime(slot.time)}
                             disabled={!slot.available}
-                            className={selectedTime === slot.time ? "bg-slate-600 hover:bg-slate-700" : ""}
+                            className={selectedTime === slot.time ? "bg-muted hover:bg-muted" : ""}
                           >
                             {slot.time}
                           </Button>
                         ))}
                       </div>
-                      <div className="text-xs text-slate-500 mt-2 flex items-center gap-1">
+                      <div className="text-xs text-muted-foreground mt-2 flex items-center gap-1">
                         <CheckCircle className="w-3 h-3 text-green-500" />
                         Google Calendar integration active - conflicts filtered out
                       </div>
                     </>
                   ) : (
-                    <div className="text-center py-4 text-slate-600">
-                      <Clock className="w-8 h-8 mx-auto mb-2 text-slate-400" />
+                    <div className="text-center py-4 text-muted-foreground">
+                      <Clock className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
                       <p>No available time slots for this date</p>
-                      <p className="text-xs text-slate-500 mt-1">All slots may be booked or have calendar conflicts</p>
+                      <p className="text-xs text-muted-foreground mt-1">All slots may be booked or have calendar conflicts</p>
                     </div>
                   )
                 ) : (
-                  <div className="text-center py-4 text-slate-600">
+                  <div className="text-center py-4 text-muted-foreground">
                     <p>Please select a date first</p>
                   </div>
                 )}
@@ -602,7 +602,7 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
               <Button 
                 onClick={() => setStep(4)}
                 disabled={!selectedDate || !selectedTime}
-                className="bg-slate-600 hover:bg-slate-700"
+                className="bg-muted hover:bg-muted"
               >
                 Next: Appointment Details
               </Button>
@@ -625,24 +625,24 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
           </CardHeader>
           <CardContent className="space-y-6">
             {/* Appointment Summary */}
-            <Card className="bg-slate-50">
+            <Card className="bg-muted/50">
               <CardContent className="p-4">
                 <h3 className="font-semibold mb-3">Appointment Summary</h3>
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-slate-600">Professional:</span>
+                    <span className="text-muted-foreground">Professional:</span>
                     <span className="font-medium">{selectedProfessional?.name}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-600">Specialty:</span>
+                    <span className="text-muted-foreground">Specialty:</span>
                     <span className="font-medium">{selectedProfessional?.specialty}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-600">Date:</span>
+                    <span className="text-muted-foreground">Date:</span>
                     <span className="font-medium">{selectedDate ? format(selectedDate, "PPP") : ''}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-600">Time:</span>
+                    <span className="text-muted-foreground">Time:</span>
                     <span className="font-medium">{selectedTime}</span>
                   </div>
                 </div>
@@ -683,8 +683,8 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
               />
             </div>
 
-            <div className="bg-slate-50 p-4 rounded-lg mb-4">
-              <div className="flex items-center gap-2 text-sm text-slate-600">
+            <div className="bg-muted/50 p-4 rounded-lg mb-4">
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <CheckCircle className="w-4 h-4 text-green-500" />
                 <span>Google Calendar integration ensures no scheduling conflicts</span>
               </div>
@@ -701,7 +701,7 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
               <Button 
                 onClick={handleSubmit}
                 disabled={!appointmentType || !reason || isSubmitting}
-                className="bg-slate-600 hover:bg-slate-700"
+                className="bg-muted hover:bg-muted"
               >
                 {isSubmitting ? (
                   <>

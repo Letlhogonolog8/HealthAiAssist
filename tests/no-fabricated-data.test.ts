@@ -592,3 +592,18 @@ describe('the notification centre', { timeout: TIMEOUT }, () => {
     assert.equal(again.status, 200);
   });
 });
+
+describe('system performance analytics', { timeout: TIMEOUT }, () => {
+  test('reports no aggregate health score and no uptime it cannot measure', async () => {
+    const res = await docSession.get('/api/advanced/analytics/performance');
+    assert.equal(res.status, 200, res.text.slice(0, 200));
+
+    // healthScore was 100 minus hand-picked penalties and uptime was
+    // `return 1`, drawn on the admin dashboard as "Uptime: 100%".
+    const overall = res.json.system?.overall;
+    assert.ok(overall, 'the overall block is still present');
+    assert.equal(overall.healthScore, null, 'no invented health score');
+    assert.equal(overall.uptime, null, 'no invented uptime');
+    assert.match(overall.note, /external monitor/i);
+  });
+});

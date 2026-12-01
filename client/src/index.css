@@ -3,26 +3,39 @@
 @tailwind utilities;
 
 :root {
-  --background: 0 0% 100%; /* #ffffff white */
-  --foreground: 222 84% 5%; /* #0f172a slate-900 */
+  /*
+   * One design system for the public site and every portal (2026-12-01).
+   *
+   * Calm slate surfaces, one accent (cyan, as on the public site), and
+   * contrast checked against WCAG 2.2 AA for every text/background pair the
+   * tokens are used for. The portals used role colours (red / purple / blue /
+   * green headers), gradient stat tiles and a rainbow of action buttons; colour
+   * now carries meaning only — status, urgency, the one primary action.
+   */
+  --background: 210 40% 98%; /* #f8fafc slate-50: app canvas; cards sit on it */
+  --foreground: 222 47% 11%; /* #0f172a slate-900 */
   --muted: 210 40% 96%; /* #f1f5f9 slate-100 */
-  --muted-foreground: 215 16% 40%; /* #475569 slate-600 - darker for better readability */
-  --popover: 0 0% 100%; /* #ffffff white */
-  --popover-foreground: 222 84% 5%; /* #0f172a slate-900 */
-  --card: 0 0% 100%; /* #ffffff white */
-  --card-foreground: 222 84% 5%; /* #0f172a slate-900 */
-  --border: 214 32% 85%; /* #cbd5e1 slate-300 - more visible borders */
-  --input: 214 32% 85%; /* #cbd5e1 slate-300 - more visible inputs */
-  --primary: 217 91% 60%; /* #3b82f6 blue-500 - brighter primary */
-  --primary-foreground: 210 40% 98%; /* #f8fafc slate-50 */
-  --secondary: 210 40% 94%; /* #e2e8f0 slate-200 - slightly darker for better contrast */
-  --secondary-foreground: 222 84% 5%; /* #0f172a slate-900 */
-  --accent: 210 40% 94%; /* #e2e8f0 slate-200 - slightly darker for better contrast */
-  --accent-foreground: 222 84% 5%; /* #0f172a slate-900 */
-  --destructive: 0 84% 60%; /* #ef4444 red-500 */
-  --destructive-foreground: 210 40% 98%; /* #f8fafc slate-50 */
-  --ring: 221 83% 53%; /* #2563eb blue-600 */
-  --radius: 0.5rem;
+  --muted-foreground: 215 19% 35%; /* #475569 slate-600: 7.2:1 on white */
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 47% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+  --border: 214 32% 91%; /* #e2e8f0 slate-200 */
+  --input: 213 27% 84%; /* #cbd5e1 slate-300: form fields need a visible edge */
+  --primary: 193 82% 31%; /* #0e7490 cyan-700: white text 5.4:1 */
+  --primary-foreground: 0 0% 100%;
+  --secondary: 210 40% 96%;
+  --secondary-foreground: 222 47% 11%;
+  --accent: 210 40% 94%;
+  --accent-foreground: 222 47% 11%;
+  --destructive: 0 72% 51%; /* #dc2626 red-600: white text 4.8:1 (red-500 was 3.8) */
+  --destructive-foreground: 0 0% 100%;
+  --ring: 193 82% 31%;
+  --radius: 0.625rem;
+
+  /* Sidebar of the signed-in portals */
+  --sidebar-background: 0 0% 100%;
+  --sidebar-border: 214 32% 91%;
   
   /* Custom medical colors */
   --medical-blue-50: 214 100% 97%; /* #eff6ff */
@@ -159,25 +172,28 @@
 }
 
 .dark {
-  --background: 222 84% 5%; /* #0f172a slate-900 */
-  --foreground: 210 40% 98%; /* #f8fafc slate-50 */
-  --muted: 217 32% 20%; /* #334155 slate-700 - lighter for better visibility */
-  --muted-foreground: 215 20% 75%; /* #cbd5e1 slate-300 - lighter for better contrast */
-  --popover: 217 32% 17%; /* #1e293b slate-800 */
-  --popover-foreground: 210 40% 98%; /* #f8fafc slate-50 */
-  --card: 217 32% 20%; /* #334155 slate-700 - lighter background */
-  --card-foreground: 210 40% 98%; /* #f8fafc slate-50 */
-  --border: 215 28% 25%; /* #475569 slate-600 - more visible borders */
-  --input: 215 28% 25%; /* #475569 slate-600 - better input visibility */
-  --primary: 217 91% 65%; /* #3b82f6 blue-500 - brighter primary */
-  --primary-foreground: 222 84% 5%; /* #0f172a slate-900 - dark text on bright primary */
-  --secondary: 217 32% 25%; /* #475569 slate-600 - more visible secondary */
-  --secondary-foreground: 210 40% 98%; /* #f8fafc slate-50 */
-  --accent: 217 32% 25%; /* #475569 slate-600 - more visible accent */
-  --accent-foreground: 210 40% 98%; /* #f8fafc slate-50 */
-  --destructive: 0 84% 60%; /* #ef4444 red-500 - brighter destructive */
-  --destructive-foreground: 210 40% 98%; /* #f8fafc slate-50 */
-  --ring: 217 91% 65%; /* #3b82f6 blue-500 - brighter focus ring */
+  --background: 229 84% 5%; /* #020617 slate-950, as the public site */
+  --foreground: 210 40% 98%; /* #f8fafc */
+  --muted: 217 33% 17%; /* #1e293b slate-800 */
+  --muted-foreground: 215 20% 65%; /* #94a3b8 slate-400: 6.1:1 on slate-900 */
+  --popover: 222 47% 11%;
+  --popover-foreground: 210 40% 98%;
+  --card: 222 47% 11%; /* #0f172a slate-900 */
+  --card-foreground: 210 40% 98%;
+  --border: 217 33% 17%; /* #1e293b slate-800 */
+  --input: 215 25% 27%; /* #334155 slate-700 */
+  --primary: 187 86% 53%; /* #22d3ee cyan-400: slate-950 text 11:1 */
+  --primary-foreground: 229 84% 5%;
+  --secondary: 217 33% 17%;
+  --secondary-foreground: 210 40% 98%;
+  --accent: 217 33% 17%;
+  --accent-foreground: 210 40% 98%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --ring: 187 86% 53%;
+
+  --sidebar-background: 229 84% 5%;
+  --sidebar-border: 217 33% 17%;
 }
 
 @layer base {

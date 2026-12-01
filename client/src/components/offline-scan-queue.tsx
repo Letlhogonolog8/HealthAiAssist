@@ -116,12 +116,12 @@ export default function OfflineScanQueue() {
             <CloudOff className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
           )}
           <div>
-            <p className="font-medium text-sm text-white">
+            <p className="font-medium text-sm text-foreground">
               {online
                 ? `${scans.length} scan${scans.length === 1 ? '' : 's'} waiting to upload`
                 : "You are offline"}
             </p>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-muted-foreground mt-0.5">
               {/* The load-bearing sentence in this component. */}
               {scans.length > 0
                 ? 'Nothing has been analysed yet. These are held on this device and will upload when there is a connection.'
@@ -156,11 +156,11 @@ export default function OfflineScanQueue() {
           {scans.map((scan) => (
             <li
               key={scan.id}
-              className="flex items-center justify-between gap-3 rounded border border-slate-800 bg-slate-950/60 px-3 py-2"
+              className="flex items-center justify-between gap-3 rounded border border-border bg-slate-950/60 px-3 py-2"
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm text-white capitalize">{scan.scanType}</span>
+                  <span className="text-sm text-foreground capitalize">{scan.scanType}</span>
                   <Badge
                     variant="outline"
                     className={
@@ -168,7 +168,7 @@ export default function OfflineScanQueue() {
                         ? 'border-red-500/40 text-red-300 text-[10px]'
                         : scan.status === 'uploading'
                           ? 'border-cyan-500/40 text-cyan-300 text-[10px]'
-                          : 'border-slate-700 text-slate-400 text-[10px]'
+                          : 'border-border text-muted-foreground text-[10px]'
                     }
                   >
                     {scan.status === 'failed'
@@ -178,7 +178,7 @@ export default function OfflineScanQueue() {
                         : 'Waiting'}
                   </Badge>
                 </div>
-                <p className="text-xs text-slate-500 truncate">
+                <p className="text-xs text-muted-foreground truncate">
                   Captured {relative(scan.capturedAt)}
                   {scan.lastError ? ` · ${scan.lastError}` : ''}
                 </p>
@@ -189,7 +189,7 @@ export default function OfflineScanQueue() {
                 variant="ghost"
                 onClick={() => remove(scan.id)}
                 aria-label={`Discard queued ${scan.scanType} scan`}
-                className="h-7 w-7 text-slate-500 hover:text-red-300 shrink-0"
+                className="h-7 w-7 text-muted-foreground hover:text-red-300 shrink-0"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </Button>

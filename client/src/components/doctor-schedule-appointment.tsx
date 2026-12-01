@@ -114,13 +114,13 @@ export default function DoctorScheduleAppointment({ user }: { user: any }) {
   );
 
   return (
-    <Card className="bg-slate-800 border-slate-600">
+    <Card className="bg-card border-border">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-white">
+        <CardTitle className="flex items-center gap-2 text-foreground">
           <CalendarPlus className="w-5 h-5" />
           Schedule an appointment
         </CardTitle>
-        <CardDescription className="text-slate-400">
+        <CardDescription className="text-muted-foreground">
           For a patient on your panel. The server refuses a slot you have already
           booked.
         </CardDescription>
@@ -135,7 +135,7 @@ export default function DoctorScheduleAppointment({ user }: { user: any }) {
           }}
         >
           <div className="space-y-1.5">
-            <Label htmlFor="sched-patient" className="text-slate-200">
+            <Label htmlFor="sched-patient" className="text-foreground">
               Patient
             </Label>
             {patientsError ? (
@@ -144,7 +144,7 @@ export default function DoctorScheduleAppointment({ user }: { user: any }) {
                 This is a connection problem, not an empty panel.
               </p>
             ) : patients.length === 0 ? (
-              <p className="text-sm text-slate-400">
+              <p className="text-sm text-muted-foreground">
                 No patients are linked to you yet. A patient appears here once they have
                 an appointment or a scan assigned to you.
               </p>
@@ -155,7 +155,7 @@ export default function DoctorScheduleAppointment({ user }: { user: any }) {
               >
                 <SelectTrigger
                   id="sched-patient"
-                  className="bg-slate-900 border-slate-600 text-white"
+                  className="bg-background border-border text-foreground"
                 >
                   <SelectValue placeholder="Choose a patient" />
                 </SelectTrigger>
@@ -172,7 +172,7 @@ export default function DoctorScheduleAppointment({ user }: { user: any }) {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="sched-date" className="text-slate-200">
+              <Label htmlFor="sched-date" className="text-foreground">
                 Date
               </Label>
               <Input
@@ -183,12 +183,12 @@ export default function DoctorScheduleAppointment({ user }: { user: any }) {
                 min={todayLocal()}
                 value={form.appointmentDate}
                 onChange={(e) => setForm({ ...form, appointmentDate: e.target.value })}
-                className="bg-slate-900 border-slate-600 text-white"
+                className="bg-background border-border text-foreground"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="sched-time" className="text-slate-200">
+              <Label htmlFor="sched-time" className="text-foreground">
                 Time
               </Label>
               <Select
@@ -197,7 +197,7 @@ export default function DoctorScheduleAppointment({ user }: { user: any }) {
               >
                 <SelectTrigger
                   id="sched-time"
-                  className="bg-slate-900 border-slate-600 text-white"
+                  className="bg-background border-border text-foreground"
                 >
                   <SelectValue placeholder="Choose a time" />
                 </SelectTrigger>
@@ -213,11 +213,11 @@ export default function DoctorScheduleAppointment({ user }: { user: any }) {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="sched-type" className="text-slate-200">
+            <Label htmlFor="sched-type" className="text-foreground">
               Type
             </Label>
             <Select value={form.type} onValueChange={(value) => setForm({ ...form, type: value })}>
-              <SelectTrigger id="sched-type" className="bg-slate-900 border-slate-600 text-white">
+              <SelectTrigger id="sched-type" className="bg-background border-border text-foreground">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -229,22 +229,22 @@ export default function DoctorScheduleAppointment({ user }: { user: any }) {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="sched-reason" className="text-slate-200">
-              Reason <span className="text-slate-500">(optional)</span>
+            <Label htmlFor="sched-reason" className="text-foreground">
+              Reason <span className="text-muted-foreground">(optional)</span>
             </Label>
             <Textarea
               id="sched-reason"
               value={form.reason}
               onChange={(e) => setForm({ ...form, reason: e.target.value })}
               placeholder="What this appointment is for"
-              className="bg-slate-900 border-slate-600 text-white placeholder:text-slate-600"
+              className="bg-background border-border text-foreground placeholder:text-muted-foreground"
               rows={3}
             />
           </div>
 
-          <div className="flex gap-2.5 rounded-lg border border-slate-700 bg-slate-900/60 p-3">
-            <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-            <p className="text-[13px] text-slate-400 leading-relaxed">
+          <div className="flex gap-2.5 rounded-lg border border-border bg-slate-900/60 p-3">
+            <Info className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
+            <p className="text-[13px] text-muted-foreground leading-relaxed">
               The patient sees this on their own appointments tab. Nothing clinical is
               sent to them here — the reason above is a scheduling note, not a finding.
             </p>
@@ -253,7 +253,7 @@ export default function DoctorScheduleAppointment({ user }: { user: any }) {
           <Button
             type="submit"
             disabled={!complete || schedule.isPending}
-            className="bg-blue-600 hover:bg-blue-700 disabled:opacity-40"
+            className="disabled:opacity-40"
           >
             {schedule.isPending ? (
               <>

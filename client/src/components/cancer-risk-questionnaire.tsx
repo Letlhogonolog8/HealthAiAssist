@@ -461,7 +461,7 @@ export default function CancerRiskQuestionnaire({ user, onAppointmentRecommended
         <DialogContent aria-describedby={undefined} className="max-w-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <AlertCircle className="w-5 h-5 text-slate-500" />
+              <AlertCircle className="w-5 h-5 text-muted-foreground" />
               Screening criteria result
             </DialogTitle>
           </DialogHeader>
@@ -474,7 +474,7 @@ export default function CancerRiskQuestionnaire({ user, onAppointmentRecommended
                   hand-picked weights that had never been fitted to any outcome.
                   It now reports whether published criteria are met, and cites
                   them. */}
-              <Alert className="border-2 border-slate-300 bg-slate-50 text-slate-900">
+              <Alert className="border border-border bg-muted/50 text-foreground">
                 <AlertCircle className="h-4 w-4" />
                 <AlertDescription className="text-sm">
                   This does not estimate your chance of having or developing cancer.
@@ -487,7 +487,7 @@ export default function CancerRiskQuestionnaire({ user, onAppointmentRecommended
                 className={`p-4 rounded-lg border-2 ${
                   results.screening?.eligibleForScreening
                     ? 'border-amber-400 bg-amber-50 text-amber-900'
-                    : 'border-slate-300 bg-slate-50 text-slate-800'
+                    : 'border-border bg-muted/50 text-foreground'
                 }`}
               >
                 <p className="font-semibold mb-1">
@@ -536,7 +536,7 @@ export default function CancerRiskQuestionnaire({ user, onAppointmentRecommended
                   <ul className="space-y-2">
                     {results.factorsToDiscuss.map((factor: string, index: number) => (
                       <li key={index} className="flex items-start gap-2 text-sm">
-                        <CheckCircle className="w-4 h-4 text-slate-500 mt-0.5 flex-shrink-0" />
+                        <CheckCircle className="w-4 h-4 text-muted-foreground mt-0.5 flex-shrink-0" />
                         {factor}
                       </li>
                     ))}
@@ -551,7 +551,7 @@ export default function CancerRiskQuestionnaire({ user, onAppointmentRecommended
               )}
 
               {results.appointmentSuggestion?.recommended && (
-                <Alert className="border-2 border-amber-400 bg-amber-50 text-amber-900">
+                <Alert className="border-2 border-amber-400 bg-muted/60 text-foreground">
                   <AlertTriangle className="h-4 w-4" />
                   <AlertDescription>
                     <div className="space-y-1">

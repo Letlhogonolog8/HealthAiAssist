@@ -89,7 +89,7 @@ export default function ChatNotifications({ user, onChatOpen }: ChatNotification
         variant="ghost"
         size="icon"
         onClick={() => setShowDropdown(!showDropdown)}
-        className="text-slate-400 hover:text-white relative"
+        className="text-muted-foreground hover:text-foreground relative"
       >
         <Bell className="w-5 h-5" />
         {unreadCount > 0 && (
@@ -100,10 +100,10 @@ export default function ChatNotifications({ user, onChatOpen }: ChatNotification
       </Button>
 
       {showDropdown && (
-        <Card className="absolute right-0 top-12 w-80 bg-slate-800 border-slate-600 shadow-xl z-50">
+        <Card className="absolute right-0 top-12 w-80 bg-card border-border shadow-xl z-50">
           <CardContent className="p-0">
-            <div className="p-4 border-b border-slate-700 flex items-center justify-between">
-              <h3 className="font-semibold text-white flex items-center">
+            <div className="p-4 border-b border-border flex items-center justify-between">
+              <h3 className="font-semibold text-foreground flex items-center">
                 <MessageSquare className="w-4 h-4 mr-2" />
                 Chat Messages
               </h3>
@@ -113,7 +113,7 @@ export default function ChatNotifications({ user, onChatOpen }: ChatNotification
                     variant="ghost"
                     size="sm"
                     onClick={clearAll}
-                    className="text-xs text-slate-400 hover:text-white"
+                    className="text-xs text-muted-foreground hover:text-foreground"
                   >
                     Clear All
                   </Button>
@@ -122,7 +122,7 @@ export default function ChatNotifications({ user, onChatOpen }: ChatNotification
                   variant="ghost"
                   size="sm"
                   onClick={() => setShowDropdown(false)}
-                  className="text-slate-400 hover:text-white p-1"
+                  className="text-muted-foreground hover:text-foreground p-1"
                 >
                   <X className="w-4 h-4" />
                 </Button>
@@ -131,7 +131,7 @@ export default function ChatNotifications({ user, onChatOpen }: ChatNotification
 
             <div className="max-h-96 overflow-y-auto">
               {notifications.length === 0 ? (
-                <div className="p-4 text-center text-slate-400">
+                <div className="p-4 text-center text-muted-foreground">
                   <MessageSquare className="w-8 h-8 mx-auto mb-2 opacity-50" />
                   <p className="text-sm">No new messages</p>
                 </div>
@@ -141,25 +141,25 @@ export default function ChatNotifications({ user, onChatOpen }: ChatNotification
                     <div
                       key={notification.id}
                       onClick={() => handleNotificationClick(notification)}
-                      className={`p-3 hover:bg-slate-700 cursor-pointer border-l-4 ${
+                      className={`p-3 hover:bg-muted cursor-pointer border-l-4 ${
                         notification.read 
-                          ? 'border-transparent bg-slate-800' 
+                          ? 'border-transparent bg-card' 
                           : 'border-blue-500 bg-slate-750'
                       }`}
                     >
                       <div className="flex items-start justify-between">
                         <div className="flex-1">
                           <p className={`text-sm font-medium ${
-                            notification.read ? 'text-slate-300' : 'text-white'
+                            notification.read ? 'text-muted-foreground' : 'text-foreground'
                           }`}>
                             {notification.senderName}
                           </p>
                           <p className={`text-xs mt-1 ${
-                            notification.read ? 'text-slate-400' : 'text-slate-200'
+                            notification.read ? 'text-muted-foreground' : 'text-foreground'
                           }`}>
                             {notification.message}
                           </p>
-                          <p className="text-xs text-slate-500 mt-1">
+                          <p className="text-xs text-muted-foreground mt-1">
                             {new Date(notification.timestamp).toLocaleTimeString([], { 
                               hour: '2-digit', 
                               minute: '2-digit' 
@@ -177,7 +177,7 @@ export default function ChatNotifications({ user, onChatOpen }: ChatNotification
             </div>
 
             {notifications.length > 0 && (
-              <div className="p-3 border-t border-slate-700">
+              <div className="p-3 border-t border-border">
                 <Button
                   variant="outline"
                   size="sm"
@@ -189,7 +189,7 @@ export default function ChatNotifications({ user, onChatOpen }: ChatNotification
                       window.location.href = '/chat';
                     }
                   }}
-                  className="w-full text-slate-300 border-slate-600 hover:bg-slate-700"
+                  className="w-full text-muted-foreground border-border hover:bg-muted"
                 >
                   <MessageSquare className="w-4 h-4 mr-2" />
                   Open Chat

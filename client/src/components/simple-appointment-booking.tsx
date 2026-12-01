@@ -265,10 +265,10 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'scheduled': return 'bg-blue-100 text-blue-800 border-blue-300';
-      case 'completed': return 'bg-green-100 text-green-800 border-green-300';
-      case 'cancelled': return 'bg-red-100 text-red-800 border-red-300';
-      default: return 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-600';
+      case 'scheduled': return 'bg-muted/60 text-foreground border-border';
+      case 'completed': return 'bg-muted/60 text-foreground border-border';
+      case 'cancelled': return 'bg-muted/60 text-red-800 border-border';
+      default: return 'bg-muted text-foreground border-border';
     }
   };
 
@@ -277,11 +277,11 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* Schedule New Appointment */}
         <div className="xl:col-span-2">
-          <Card className="bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 shadow-sm">
+          <Card className="bg-muted/50 border-border shadow-sm">
             <CardHeader>
               <div className="flex items-center justify-between">
-                <CardTitle className="flex items-center text-slate-900 dark:text-white">
-                  <Calendar className="w-5 h-5 mr-2 text-slate-600" />
+                <CardTitle className="flex items-center text-foreground dark:text-foreground">
+                  <Calendar className="w-5 h-5 mr-2 text-muted-foreground" />
                   Schedule New Appointment
                 </CardTitle>
               </div>
@@ -293,7 +293,7 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
                   Appointment Type
                 </Label>
                 <Select value={bookingForm.type} onValueChange={(value) => setBookingForm({...bookingForm, type: value})}>
-                  <SelectTrigger className="border border-slate-300 focus:border-slate-500 bg-slate-50 focus:bg-white">
+                  <SelectTrigger className="border border-border focus:border-border bg-muted/50 focus:bg-card">
                     <SelectValue placeholder="Choose consultation type" />
                   </SelectTrigger>
                   <SelectContent>
@@ -312,7 +312,7 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
                   Healthcare Provider
                 </Label>
                 <Select value={bookingForm.provider || ''} onValueChange={(value) => setBookingForm({...bookingForm, provider: value})}>
-                  <SelectTrigger className="border border-slate-300 focus:border-slate-500 bg-slate-50 focus:bg-white">
+                  <SelectTrigger className="border border-border focus:border-border bg-muted/50 focus:bg-card">
                     <SelectValue placeholder="Select doctor or radiologist" />
                   </SelectTrigger>
                   <SelectContent>
@@ -337,7 +337,7 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
                       setShowTimeSlots(false);
                     }}
                     min={new Date().toISOString().split('T')[0]}
-                    className="border border-slate-300 focus:border-slate-500 bg-white focus:bg-white"
+                    className="border border-border focus:border-border bg-card focus:bg-card"
                   />
                 </div>
                 <div className="space-y-2">
@@ -348,7 +348,7 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
                   <Button 
                     onClick={handleCheckAvailability}
                     disabled={!bookingForm.type || !bookingForm.date || loadingSlots}
-                    className="w-full border border-slate-300 bg-white hover:bg-slate-50"
+                    className="w-full border border-border bg-card hover:bg-muted/50"
                     variant="outline"
                   >
                     {loadingSlots ? 'Checking calendar...' : 'Check Available Times'}
@@ -367,14 +367,14 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
                   onChange={(e) => setBookingForm({...bookingForm, reason: e.target.value})}
                   placeholder="Describe your symptoms or reason for the appointment..."
                   rows={3}
-                  className="border border-slate-300 focus:border-slate-500 bg-white focus:bg-white resize-none"
+                  className="border border-border focus:border-border bg-card focus:bg-card resize-none"
                 />
               </div>
               
               {showTimeSlots && (
-                <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
+                <div className="p-4 bg-muted/50 rounded-lg border border-border">
                   <div className="flex items-center justify-between mb-3">
-                    <h4 className="font-semibold text-slate-700">Available Time Slots</h4>
+                    <h4 className="font-semibold text-foreground">Available Time Slots</h4>
                     <div className="flex items-center gap-1 text-xs text-green-600">
                       <div className="w-2 h-2 bg-green-500 rounded-full"></div>
                       Google Calendar verified
@@ -388,23 +388,23 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
                           variant="outline"
                           onClick={() => handleBookSlot(slot)}
                           disabled={bookAppointmentMutation.isPending}
-                          className="p-4 text-left border-slate-300 hover:bg-slate-100 transition-all h-auto"
+                          className="p-4 text-left border-border hover:bg-muted transition-all h-auto"
                         >
                           <div className="flex justify-between items-start w-full">
                             <div className="space-y-1">
-                              <div className="font-bold text-lg text-slate-700">{slot.time}</div>
-                              <div className="text-sm font-medium text-slate-600">{slot.doctor}</div>
+                              <div className="font-bold text-lg text-foreground">{slot.time}</div>
+                              <div className="text-sm font-medium text-muted-foreground">{slot.doctor}</div>
                               <div className="text-xs text-green-600 font-medium flex items-center">
                                 <div className="w-2 h-2 bg-green-500 rounded-full mr-1"></div>
                                 No calendar conflicts
                               </div>
                             </div>
-                            <Stethoscope className="w-5 h-5 text-slate-500 mt-1" />
+                            <Stethoscope className="w-5 h-5 text-muted-foreground mt-1" />
                           </div>
                         </Button>
                       ))
                     ) : (
-                      <div className="text-center py-4 text-slate-600 col-span-2">
+                      <div className="text-center py-4 text-muted-foreground col-span-2">
                         <p className="font-medium">No slots available for selected date</p>
                         <p className="text-sm">All time slots may be booked or have calendar conflicts</p>
                       </div>
@@ -418,15 +418,15 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
         
         {/* Appointment Summary */}
         <div>
-          <Card className="bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 shadow-sm">
+          <Card className="bg-muted/50 border-border shadow-sm">
             <CardHeader>
-              <CardTitle className="text-slate-900 dark:text-white">Your Appointments</CardTitle>
+              <CardTitle className="text-foreground dark:text-foreground">Your Appointments</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-1 gap-3">
-                <div className="p-3 bg-slate-50 dark:bg-slate-900/20 rounded-lg">
-                  <p className="text-sm text-slate-600 dark:text-slate-400">Total</p>
-                  <p className="text-2xl font-bold text-slate-700 dark:text-slate-300">{appointments.length}</p>
+                <div className="p-3 bg-muted/50 rounded-lg">
+                  <p className="text-sm text-muted-foreground">Total</p>
+                  <p className="text-2xl font-bold text-foreground">{appointments.length}</p>
                 </div>
                 <div className="p-3 bg-amber-50 dark:bg-amber-900/20 rounded-lg">
                   <p className="text-sm text-amber-600 dark:text-amber-400">Scheduled</p>
@@ -436,25 +436,25 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
                 </div>
                 <div className="p-3 bg-green-50 dark:bg-green-900/20 rounded-lg">
                   <p className="text-sm text-green-600 dark:text-green-400">Completed</p>
-                  <p className="text-2xl font-bold text-green-700 dark:text-green-300">
+                  <p className="text-2xl font-bold text-foreground dark:text-green-300">
                     {appointments.filter((a: any) => a.status === 'completed').length}
                   </p>
                 </div>
               </div>
               
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-600">
-                <h4 className="font-medium text-slate-900 dark:text-white mb-3">Recent Appointments</h4>
+              <div className="pt-4 border-t border-border">
+                <h4 className="font-medium text-foreground dark:text-foreground mb-3">Recent Appointments</h4>
                 <div className="space-y-2">
                   {appointments.slice(0, 3).map((apt: any) => (
                     <div key={apt.id} className="flex justify-between text-sm">
-                      <span className="text-slate-600 dark:text-slate-400 truncate">{apt.type || 'Consultation'}</span>
-                      <span className="text-slate-900 dark:text-white font-medium ml-2">
+                      <span className="text-muted-foreground truncate">{apt.type || 'Consultation'}</span>
+                      <span className="text-foreground dark:text-foreground font-medium ml-2">
                         {new Date(apt.appointmentDate || apt.date).toLocaleDateString()}
                       </span>
                     </div>
                   ))}
                   {appointments.length === 0 && (
-                    <p className="text-sm text-slate-400 dark:text-slate-500">No appointments yet</p>
+                    <p className="text-sm text-muted-foreground">No appointments yet</p>
                   )}
                 </div>
               </div>
@@ -464,9 +464,9 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
       </div>
       
       {/* Appointments List */}
-      <Card className="bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 shadow-sm">
+      <Card className="bg-muted/50 border-border shadow-sm">
         <CardHeader>
-          <CardTitle className="flex items-center text-slate-900 dark:text-white">
+          <CardTitle className="flex items-center text-foreground dark:text-foreground">
             <Clock className="w-5 h-5 mr-2 text-blue-600" />
             All Appointments ({appointments.length})
           </CardTitle>
@@ -476,12 +476,12 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
             {isLoading ? (
               <div className="space-y-3">
                 {[1,2,3].map(i => (
-                  <div key={i} className="h-20 bg-slate-100 dark:bg-slate-700 rounded animate-pulse"></div>
+                  <div key={i} className="h-20 bg-muted rounded animate-pulse"></div>
                 ))}
               </div>
             ) : appointments.length > 0 ? (
               appointments.map((appointment: any) => (
-                <div key={appointment.id} className="p-4 bg-slate-50 dark:bg-slate-700/50 rounded-lg border border-slate-200 dark:border-slate-600 hover:shadow-md transition-shadow">
+                <div key={appointment.id} className="p-4 bg-muted/50 rounded-lg border border-border hover:shadow-md transition-shadow">
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
                       <div className="flex items-center space-x-3 mb-3">
@@ -489,10 +489,10 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
                           <User className="w-5 h-5 text-green-600 dark:text-green-400" />
                         </div>
                         <div>
-                          <h4 className="font-medium text-slate-900 dark:text-white">{appointment.type || 'Consultation'}</h4>
+                          <h4 className="font-medium text-foreground dark:text-foreground">{appointment.type || 'Consultation'}</h4>
                           {/* Was `|| 'Dr. Available'`, which put a clinician who
                               does not exist on a patient's confirmed appointment. */}
-                          <p className="text-sm text-slate-600 dark:text-slate-400">
+                          <p className="text-sm text-muted-foreground">
                             {appointment.doctorName || 'Clinician to be confirmed'}
                           </p>
                         </div>
@@ -500,15 +500,15 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
                       
                       <div className="grid grid-cols-2 gap-4 text-sm">
                         <div>
-                          <span className="text-slate-500 dark:text-slate-400">Date & Time:</span>
-                          <p className="text-slate-900 dark:text-white font-medium">
+                          <span className="text-muted-foreground">Date & Time:</span>
+                          <p className="text-foreground dark:text-foreground font-medium">
                             {new Date(appointment.appointmentDate || appointment.date).toLocaleDateString()} at {appointment.appointmentTime || appointment.time}
                           </p>
                         </div>
                         {appointment.reason && (
                           <div>
-                            <span className="text-slate-500 dark:text-slate-400">Reason:</span>
-                            <p className="text-slate-900 dark:text-white">{appointment.reason}</p>
+                            <span className="text-muted-foreground">Reason:</span>
+                            <p className="text-foreground dark:text-foreground">{appointment.reason}</p>
                           </div>
                         )}
                       </div>
@@ -528,15 +528,15 @@ export default function SimpleAppointmentBooking({ user }: { user: any }) {
               <div className="text-center py-12">
                 <Calendar className="w-12 h-12 text-orange-400 mx-auto mb-4" />
                 <p className="text-orange-500">Your appointments could not be loaded</p>
-                <p className="text-sm text-slate-400 dark:text-slate-500 mt-1">
+                <p className="text-sm text-muted-foreground mt-1">
                   This does not mean you have none. Reload, or sign in again.
                 </p>
               </div>
             ) : (
               <div className="text-center py-12">
-                <Calendar className="w-12 h-12 text-slate-400 mx-auto mb-4" />
-                <p className="text-slate-500 dark:text-slate-400">No appointments found</p>
-                <p className="text-sm text-slate-400 dark:text-slate-500 mt-1">Schedule your first appointment above</p>
+                <Calendar className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
+                <p className="text-muted-foreground">No appointments found</p>
+                <p className="text-sm text-muted-foreground mt-1">Schedule your first appointment above</p>
               </div>
             )}
           </div>

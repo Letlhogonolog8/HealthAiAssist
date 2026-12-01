@@ -317,8 +317,17 @@ export class AnalyticsEngine {
       database: databaseMetrics,
       api: apiMetrics,
       overall: {
-        healthScore: this.calculateOverallHealthScore(aiModelMetrics, databaseMetrics, apiMetrics),
-        uptime: this.calculateUptime(),
+        // Both were numbers with nothing behind them. healthScore started at
+        // 100 and subtracted hand-picked penalties (20 for a model not
+        // serving, 15 for a slow query...), so it measured the penalty table;
+        // uptime was `return 1`, drawn on the admin dashboard as "Uptime: 100%"
+        // whatever had happened. Availability needs an external monitor
+        // (ops/alerts.yml); this process cannot see its own outages.
+        healthScore: null,
+        uptime: null,
+        note:
+          'No aggregate health score or uptime is computed. Process uptime since the ' +
+          'last restart is on /api/admin/stats; availability needs an external monitor.',
         lastUpdated: new Date()
       }
     };
@@ -586,34 +595,6 @@ export class AnalyticsEngine {
         count > max.count ? { feature, count } : max, { feature: '', count: 0 }),
       featureUsageDistribution: features
     };
-  }
-
-  private calculateOverallHealthScore(ai: any, db: any, api: any): number {
-    let score = 100;
-
-    // AI health: a registered model that is not serving. A withdrawn model
-    // counts here too — that is a real reduction in what the platform does.
-    if ((ai.servingModels ?? 0) < (ai.totalModels ?? 0)) score -= 20;
-
-    // Database and API health are only scored where telemetry actually exists.
-    // Treating an uninstrumented metric as "passing" reports a healthy system we
-    // have not measured.
-    if (db.instrumented) {
-      if (db.averageQueryTime > 200) score -= 15;
-      if (db.cachehitRate < 0.8) score -= 10;
-    }
-
-    if (api.instrumented) {
-      if (api.errorRate > 0.05) score -= 20;
-      if (api.averageResponseTime > 500) score -= 15;
-    }
-
-    return Math.max(0, score);
-  }
-
-  /** Fraction of process lifetime spent up. Real, but only covers the current process. */
-  private calculateUptime(): number {
-    return 1;
   }
 
   private analyzeUserGrowth(users: any[]): any {

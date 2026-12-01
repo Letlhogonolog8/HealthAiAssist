@@ -52,15 +52,15 @@ interface Patient {
 const riskBadgeClass = (risk: string | null) => {
   switch ((risk ?? '').toLowerCase()) {
     case 'critical':
-      return 'bg-red-100 text-red-800 border-red-300';
+      return 'bg-muted/60 text-red-800 border-border';
     case 'high':
-      return 'bg-orange-100 text-orange-800 border-orange-300';
+      return 'bg-muted/60 text-foreground border-border';
     case 'medium':
-      return 'bg-yellow-100 text-yellow-800 border-yellow-300';
+      return 'bg-muted/60 text-foreground border-border';
     case 'low':
-      return 'bg-green-100 text-green-800 border-green-300';
+      return 'bg-muted/60 text-foreground border-border';
     default:
-      return 'bg-slate-100 text-slate-800 border-slate-300';
+      return 'bg-muted text-foreground border-border';
   }
 };
 
@@ -110,16 +110,16 @@ export default function DoctorPatients({ user, onSectionChange }: { user: any; o
 
   if (isError) {
     return (
-      <Card className="bg-slate-800 border-red-800">
+      <Card className="bg-card border-red-800">
         <CardContent className="p-6">
           <div className="flex items-start gap-3">
             <AlertTriangle className="w-5 h-5 text-red-400 mt-0.5" />
             <div>
               <p className="font-medium text-red-300">Patient list unavailable</p>
-              <p className="text-sm text-slate-300 mt-1">
+              <p className="text-sm text-muted-foreground mt-1">
                 {(error as Error)?.message ?? 'The patient list could not be loaded.'}
               </p>
-              <p className="text-sm text-slate-400 mt-2">
+              <p className="text-sm text-muted-foreground mt-2">
                 This is not an empty panel — the list could not be read at all. Do not
                 treat this screen as evidence that you have no patients.
               </p>
@@ -134,47 +134,47 @@ export default function DoctorPatients({ user, onSectionChange }: { user: any; o
     <div className="space-y-6">
       {/* Panel summary. Every figure is a count of rows, not a clinical judgement. */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="bg-slate-800 border-slate-600">
+        <Card className="bg-card border-border">
           <CardContent className="p-4 text-center">
-            <div className="text-2xl font-bold text-white">{patients.length}</div>
-            <div className="text-sm text-slate-300">Patients in your panel</div>
+            <div className="text-2xl font-bold text-foreground">{patients.length}</div>
+            <div className="text-sm text-muted-foreground">Patients in your panel</div>
           </CardContent>
         </Card>
-        <Card className="bg-slate-800 border-slate-600">
+        <Card className="bg-card border-border">
           <CardContent className="p-4 text-center">
-            <div className="text-2xl font-bold text-orange-400">{withFlaggedScan}</div>
-            <div className="text-sm text-slate-300">With a scan flagged high or critical</div>
+            <div className="text-2xl font-bold text-foreground">{withFlaggedScan}</div>
+            <div className="text-sm text-muted-foreground">With a scan flagged high or critical</div>
           </CardContent>
         </Card>
-        <Card className="bg-slate-800 border-slate-600">
+        <Card className="bg-card border-border">
           <CardContent className="p-4 text-center">
-            <div className="text-2xl font-bold text-blue-400">{awaitingRead}</div>
-            <div className="text-sm text-slate-300">Scans awaiting a read</div>
+            <div className="text-2xl font-bold text-foreground">{awaitingRead}</div>
+            <div className="text-sm text-muted-foreground">Scans awaiting a read</div>
           </CardContent>
         </Card>
       </div>
 
-      <Card className="bg-slate-800 border-slate-600">
+      <Card className="bg-card border-border">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-white">
+          <CardTitle className="flex items-center gap-2 text-foreground">
             <Users className="w-5 h-5" />
             Your Patients
           </CardTitle>
           <div className="relative mt-2">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
               placeholder="Search patients by name..."
-              className="pl-9 bg-slate-700 border-slate-600 text-white"
+              className="pl-9 bg-muted border-border text-foreground"
             />
           </div>
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <p className="text-slate-400 py-6 text-center">Loading your panel…</p>
+            <p className="text-muted-foreground py-6 text-center">Loading your panel…</p>
           ) : filteredPatients.length === 0 ? (
-            <p className="text-slate-400 py-6 text-center">
+            <p className="text-muted-foreground py-6 text-center">
               {patients.length === 0
                 ? 'No patients are linked to you yet. A patient appears here once they have an appointment or a scan assigned to you.'
                 : 'No patients match that search.'}
@@ -182,16 +182,16 @@ export default function DoctorPatients({ user, onSectionChange }: { user: any; o
           ) : (
             <div className="space-y-4">
               {filteredPatients.map((patient) => (
-                <div key={patient.id} className="p-4 bg-slate-700 border border-slate-600 rounded-lg">
+                <div key={patient.id} className="p-4 bg-muted border border-border rounded-lg">
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex-1">
                       <div className="flex items-center gap-3 mb-3">
                         <div className="w-12 h-12 bg-blue-600 rounded-full flex items-center justify-center">
-                          <User className="w-6 h-6 text-white" />
+                          <User className="w-6 h-6 text-foreground" />
                         </div>
                         <div>
-                          <h4 className="font-medium text-white">{patient.name}</h4>
-                          <p className="text-sm text-slate-300">
+                          <h4 className="font-medium text-foreground">{patient.name}</h4>
+                          <p className="text-sm text-muted-foreground">
                             {patient.age === null ? 'Age not recorded' : `${patient.age} years`}
                             {' • '}
                             {orUnrecorded(patient.gender)}
@@ -201,22 +201,22 @@ export default function DoctorPatients({ user, onSectionChange }: { user: any; o
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
                         <div>
-                          <span className="text-slate-400">Contact</span>
+                          <span className="text-muted-foreground">Contact</span>
                           <div className="flex items-center gap-2 mt-1">
-                            <Mail className="w-3 h-3 text-slate-400" />
-                            <span className="text-slate-300">{orUnrecorded(patient.email)}</span>
+                            <Mail className="w-3 h-3 text-muted-foreground" />
+                            <span className="text-muted-foreground">{orUnrecorded(patient.email)}</span>
                           </div>
                           <div className="flex items-center gap-2 mt-1">
-                            <Phone className="w-3 h-3 text-slate-400" />
-                            <span className="text-slate-300">{orUnrecorded(patient.phone)}</span>
+                            <Phone className="w-3 h-3 text-muted-foreground" />
+                            <span className="text-muted-foreground">{orUnrecorded(patient.phone)}</span>
                           </div>
                         </div>
                         <div>
-                          <span className="text-slate-400">On this platform</span>
-                          <p className="text-slate-300 mt-1">
+                          <span className="text-muted-foreground">On this platform</span>
+                          <p className="text-muted-foreground mt-1">
                             Last appointment with you: {formatDate(patient.lastVisit)}
                           </p>
-                          <p className="text-slate-300">
+                          <p className="text-muted-foreground">
                             Scans on file: {patient.scanCount}
                             {patient.pendingScans > 0 && (
                               <span className="text-blue-300"> ({patient.pendingScans} awaiting a read)</span>
@@ -248,7 +248,7 @@ export default function DoctorPatients({ user, onSectionChange }: { user: any; o
                           {patient.highestScanRisk.toUpperCase()} SCAN FINDING
                         </Badge>
                       ) : (
-                        <Badge className="bg-slate-100 text-slate-700 border-slate-300">
+                        <Badge className="bg-muted text-foreground border-border">
                           NO SCAN FINDING RECORDED
                         </Badge>
                       )}
@@ -257,7 +257,7 @@ export default function DoctorPatients({ user, onSectionChange }: { user: any; o
                         <Button
                           size="sm"
                           variant="outline"
-                          className="text-slate-300 border-slate-500 hover:bg-slate-600"
+                          className="text-muted-foreground border-border hover:bg-muted"
                           onClick={() => onSectionChange?.('reports', { patientId: patient.id, patientName: patient.name })}
                         >
                           <FileText className="w-3 h-3 mr-1" />
@@ -266,7 +266,7 @@ export default function DoctorPatients({ user, onSectionChange }: { user: any; o
                         <Button
                           size="sm"
                           variant="outline"
-                          className="text-slate-300 border-slate-500 hover:bg-slate-600"
+                          className="text-muted-foreground border-border hover:bg-muted"
                           onClick={() => onSectionChange?.('chat', { patientId: patient.id, patientName: patient.name })}
                         >
                           <MessageSquare className="w-3 h-3 mr-1" />
@@ -275,7 +275,7 @@ export default function DoctorPatients({ user, onSectionChange }: { user: any; o
                         <Button
                           size="sm"
                           variant="outline"
-                          className="text-slate-300 border-slate-500 hover:bg-slate-600"
+                          className="text-muted-foreground border-border hover:bg-muted"
                           onClick={() => onSectionChange?.('appointments', { patientId: patient.id, patientName: patient.name })}
                         >
                           <Calendar className="w-3 h-3 mr-1" />
@@ -299,14 +299,14 @@ export default function DoctorPatients({ user, onSectionChange }: { user: any; o
         risk; it flags individual scans, and those are summarised above and shown
         per patient with the scan they came from.
       */}
-      <Card className="bg-slate-800 border-slate-600">
+      <Card className="bg-card border-border">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-white">
+          <CardTitle className="flex items-center gap-2 text-foreground">
             <Activity className="w-5 h-5" />
             About these figures
           </CardTitle>
         </CardHeader>
-        <CardContent className="text-sm text-slate-300 space-y-2">
+        <CardContent className="text-sm text-muted-foreground space-y-2">
           <p>
             A scan finding is the risk band the model assigned to one image, not an
             assessment of the patient. Every result on this platform requires a

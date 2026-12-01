@@ -123,8 +123,10 @@ export default function GoogleAIScannerFixed() {
       setAnalysisResult(outcome.body);
       queryClient.invalidateQueries({ queryKey: ['/api/scans'] });
       toast({
-        title: "Analysis Complete",
-        description: "Medical image has been analyzed using Google's AI",
+        // Said "analyzed using Google's AI". The scan goes to
+        // /api/scans/analyze, which runs this project's own models.
+        title: "Pre-analysis ready",
+        description: "A clinician will review this result before it is final.",
       });
     },
     onError: (error) => {
@@ -184,10 +186,10 @@ export default function GoogleAIScannerFixed() {
 
   const getRiskColor = (risk: string) => {
     switch (risk) {
-      case 'high': return 'bg-red-100 text-red-800 border-red-300';
-      case 'medium': return 'bg-yellow-100 text-yellow-800 border-yellow-300';
-      case 'low': return 'bg-green-100 text-green-800 border-green-300';
-      default: return 'bg-slate-100 dark:bg-slate-700 text-foreground border-slate-300 dark:border-slate-600';
+      case 'high': return 'bg-muted/60 text-red-800 border-border';
+      case 'medium': return 'bg-muted/60 text-foreground border-border';
+      case 'low': return 'bg-muted/60 text-foreground border-border';
+      default: return 'bg-muted text-foreground border-border';
     }
   };
 
@@ -197,15 +199,15 @@ export default function GoogleAIScannerFixed() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Brain className="w-6 h-6 text-blue-600" />
-            HAI Medical Scanner
+            Upload a scan
           </CardTitle>
           <CardDescription>
-            Upload medical images for AI-powered cancer detection analysis using advanced medical imaging technology
+            Where a validated model exists for the image type it gives a pre-analysis for clinician review. Where none does, the scan is stored and queued for a clinician.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           {/* Simple File Upload Button */}
-          <div className="border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-lg p-8 text-center space-y-4">
+          <div className="border-2 border-dashed border-border rounded-lg p-8 text-center space-y-4">
             {selectedFile ? (
               <div className="space-y-4">
                 <FileImage className="w-16 h-16 mx-auto text-green-600" />
@@ -243,19 +245,19 @@ export default function GoogleAIScannerFixed() {
               </div>
             ) : (
               <div className="space-y-4">
-                <Upload className="w-16 h-16 mx-auto text-gray-400" />
+                <Upload className="w-16 h-16 mx-auto text-muted-foreground" />
                 <div>
                   <h3 className="text-lg font-medium">Upload Medical Image</h3>
                   <p className="text-muted-foreground">
                     Select a medical scan image for AI analysis
                   </p>
-                  <p className="text-sm text-gray-400 mt-2">
+                  <p className="text-sm text-muted-foreground mt-2">
                     Supported formats: JPEG, PNG, TIFF, WEBP, AVIF • Max size: 10MB
                   </p>
                 </div>
                 <Button
                   onClick={() => document.getElementById('file-input')?.click()}
-                  className="bg-blue-600 hover:bg-blue-700"
+                  className=""
                 >
                   <Upload className="w-4 h-4 mr-2" />
                   Select Medical Image
@@ -316,7 +318,7 @@ export default function GoogleAIScannerFixed() {
             <Button 
               onClick={handleAnalyze}
               disabled={!selectedFile || !scanType || analyzeImageMutation.isPending}
-              className="w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-semibold shadow-lg hover:shadow-xl transition-all duration-300"
+              className="w-full"
               size="lg"
             >
               {analyzeImageMutation.isPending ? (

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { StatTile, formatStat } from "./portal/stat-tile";
 import OutcomeReviewPanel from "./outcome-review-panel";
 import ScanExplanation from "./scan-explanation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -96,13 +97,24 @@ export default function RadiologistDashboard({
   user,
   setActiveTab,
   initialSection = 'overview',
+  hideLocalTabs = false,
 }: {
   user: any;
   setActiveTab?: (tab: string) => void;
   /** Which inner tab to open on. The Scans tab opens on the review queue. */
   initialSection?: 'overview' | 'pending' | 'completed' | 'outcomes';
+  /**
+   * The portal sidebar owns navigation. The sections used to be a second tab
+   * row nested under the portal's own tabs, and the four stat tiles repeated
+   * above every one of them.
+   */
+  hideLocalTabs?: boolean;
 }) {
   const [activeSection, setActiveSection] = useState<string>(initialSection);
+  useEffect(() => setActiveSection(initialSection), [initialSection]);
+  const SECTION_TAB: Record<string, string> = { overview: 'overview', pending: 'scans', completed: 'completed', outcomes: 'outcomes' };
+  const goToSection = (section: string) =>
+    hideLocalTabs && setActiveTab ? setActiveTab(SECTION_TAB[section] ?? 'overview') : setActiveSection(section);
   const [searchText, setSearchText] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<'all' | 'urgent' | 'high' | 'medium' | 'low'>('all');
   const [sortBy, setSortBy] = useState<'submittedAt' | 'priority' | 'aiConfidence'>('submittedAt');
@@ -256,11 +268,11 @@ export default function RadiologistDashboard({
   // Enhanced priority color function
   const getPriorityColor = (priority: string) => {
     switch (priority?.toLowerCase()) {
-      case 'urgent': return 'bg-red-100 text-red-800 border-red-300 font-bold animate-pulse';
-      case 'high': return 'bg-orange-100 text-orange-800 border-orange-300 font-semibold';
-      case 'medium': return 'bg-yellow-100 text-yellow-800 border-yellow-300 font-medium';
-      case 'low': return 'bg-green-100 text-green-800 border-green-300 font-medium';
-      default: return 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-600 font-medium';
+      case 'urgent': return 'bg-muted/60 text-red-800 border-border font-bold animate-pulse';
+      case 'high': return 'bg-muted/60 text-foreground border-border font-semibold';
+      case 'medium': return 'bg-muted/60 text-foreground border-border font-medium';
+      case 'low': return 'bg-muted/60 text-foreground border-border font-medium';
+      default: return 'bg-muted text-foreground border-border font-medium';
     }
   };
 
@@ -270,7 +282,7 @@ export default function RadiologistDashboard({
       <div className="flex items-center justify-center h-64">
         <div className="text-center">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-purple-600 mx-auto mb-4"></div>
-          <p className="text-white font-semibold">Loading radiologist workstation...</p>
+          <p className="text-foreground font-semibold">Loading radiologist workstation...</p>
         </div>
       </div>
     );
@@ -283,7 +295,7 @@ export default function RadiologistDashboard({
         <div className="text-center space-y-4">
           <AlertTriangle className="w-12 h-12 mx-auto text-red-400" />
           <div className="text-red-400 font-bold">Failed to load radiologist data</div>
-          <p className="text-slate-300 text-sm">
+          <p className="text-muted-foreground text-sm">
             {statsError?.message || pendingError?.message || 'Unknown error occurred'}
           </p>
           <div className="space-x-2">
@@ -293,7 +305,7 @@ export default function RadiologistDashboard({
                 refetchPending();
                 refetchCompleted();
               }}
-              className="bg-purple-600 hover:bg-purple-700"
+              className=""
             >
               <RefreshCw className="w-4 h-4 mr-2" />
               Retry
@@ -301,7 +313,7 @@ export default function RadiologistDashboard({
             <Button 
               onClick={() => window.location.reload()}
               variant="outline"
-              className="border-slate-600 text-slate-300"
+              className="border-border text-muted-foreground"
             >
               Refresh Page
             </Button>
@@ -353,85 +365,42 @@ export default function RadiologistDashboard({
 
   return (
     <div className="space-y-6">
-      {/* Enhanced Performance Overview */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="bg-slate-800 border-slate-600 hover:border-orange-500 transition-colors">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-orange-400">Pending Reviews</p>
-                <p className="text-3xl font-bold text-white">
-                  {safeStats.pendingReviews || safePendingScans.length}
-                </p>
-                <p className="text-xs text-orange-300">
-                  {safePendingScans.filter(s => s.priority === 'urgent').length} urgent
-                </p>
-              </div>
-              <FileText className="w-8 h-8 text-orange-400" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-slate-800 border-slate-600 hover:border-green-500 transition-colors">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-green-400">Completed Today</p>
-                <p className="text-3xl font-bold text-white">
-                  {safeStats.completedToday || safeCompletedScans.length}
-                </p>
-                <p className="text-xs text-green-300">
-                  {/* Was `workloadHours`, computed as todayScans * 0.2 — a made-up
-                      minutes-per-scan constant presented as hours worked. */}
-                  {safeStats.pendingReviews} still queued
-                </p>
-              </div>
-              <CheckCircle className="w-8 h-8 text-green-400" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-slate-800 border-slate-600 hover:border-purple-500 transition-colors">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-purple-400">Mean AI Confidence</p>
-                <p className="text-3xl font-bold text-white">
-                  {safeStats.meanAiConfidencePct === null
-                    ? '—'
-                    : `${safeStats.meanAiConfidencePct}%`}
-                </p>
-                {/* Named for what it is. How sure the model was, not how often it
-                    was right — a model can be confidently wrong. */}
-                <p className="text-xs text-purple-300">not an accuracy figure</p>
-              </div>
-              <Brain className="w-8 h-8 text-purple-400" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-slate-800 border-slate-600 hover:border-blue-500 transition-colors">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-blue-400">Median Review Time</p>
-                <p className="text-3xl font-bold text-white">
-                  {orDash(safeStats.medianReviewHours, 'h')}
-                </p>
-                <p className="text-xs text-blue-300">
-                  {/* The caption here read "96% accuracy" from a literal. It now
-                      reports the sample the median came from, so a median over
-                      three reviews is visibly a median over three reviews. */}
-                  {safeStats.reviewsMeasured > 0
-                    ? `over ${safeStats.reviewsMeasured} reviews, last 30 days`
-                    : 'not yet measurable'}
-                </p>
-              </div>
-              <Timer className="w-8 h-8 text-blue-400" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      {/* Tiles on the workstation only; the queue and history pages are for
+          working, and the sidebar badge already carries the queue size.
+          Counts come from the stats endpoint alone: `|| list.length` used to
+          substitute the number of completed scans *ever* when none were done
+          today, under the label "Completed today". */}
+      {(!hideLocalTabs || activeSection === 'overview') && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <StatTile
+            label="Waiting for review"
+            icon={FileText}
+            value={formatStat(radiologyStats?.pendingReviews)}
+            hint={`${safePendingScans.filter(s => s.priority === 'urgent').length} urgent`}
+            tone={safePendingScans.some(s => s.priority === 'urgent') ? 'attention' : 'neutral'}
+            onClick={() => goToSection('pending')}
+          />
+          <StatTile
+            label="Reported today"
+            icon={CheckCircle}
+            value={formatStat(radiologyStats?.completedToday)}
+            onClick={() => goToSection('completed')}
+          />
+          <StatTile
+            label="Median review time"
+            icon={Timer}
+            value={orDash(safeStats.medianReviewHours, 'h')}
+            hint={safeStats.reviewsMeasured > 0 ? `over ${safeStats.reviewsMeasured} reviews, last 30 days` : 'Not yet measurable'}
+          />
+          <StatTile
+            label="Mean model confidence"
+            icon={Brain}
+            value={safeStats.meanAiConfidencePct === null ? '—' : `${safeStats.meanAiConfidencePct}%`}
+            /* How sure the model was, not how often it was right. */
+            hint="Not an accuracy figure"
+          />
+        </div>
+      )}
 
       {/* Enhanced Radiologist Interface */}
       <Tabs value={activeSection} onValueChange={setActiveSection}>
@@ -439,139 +408,52 @@ export default function RadiologistDashboard({
             which is white under the light theme — on a hardcoded slate-800 bar,
             with data-[state=active]:text-white on top, that rendered the
             selected tab as a blank white block. */}
-        <TabsList className="grid w-full grid-cols-4 bg-slate-800 border-slate-600">
-          <TabsTrigger value="overview" className="text-slate-300 data-[state=active]:bg-slate-700 data-[state=active]:text-white">
+        {!hideLocalTabs && (
+        <TabsList className="grid w-full grid-cols-4 bg-card border-border">
+          <TabsTrigger value="overview" className="text-muted-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground">
             Workstation
           </TabsTrigger>
-          <TabsTrigger value="pending" className="text-slate-300 data-[state=active]:bg-slate-700 data-[state=active]:text-white">
+          <TabsTrigger value="pending" className="text-muted-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground">
             Pending Reviews ({safePendingScans.length})
           </TabsTrigger>
-          <TabsTrigger value="completed" className="text-slate-300 data-[state=active]:bg-slate-700 data-[state=active]:text-white">
+          <TabsTrigger value="completed" className="text-muted-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground">
             Completed ({safeCompletedScans.length})
           </TabsTrigger>
           {/* The step that turns predictions into measurements. Without it the
               platform can report what the models said and never whether they
               were right. */}
-          <TabsTrigger value="outcomes" className="text-slate-300 data-[state=active]:bg-slate-700 data-[state=active]:text-white">
+          <TabsTrigger value="outcomes" className="text-muted-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground">
             Outcomes
           </TabsTrigger>
         </TabsList>
+        )}
 
         <TabsContent value="overview" className="space-y-4">
-          {/* Quick Actions */}
-          <Card className="bg-slate-800 border-slate-600">
-            <CardHeader>
-              <CardTitle className="text-white">Quick Actions</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <Button 
-                  onClick={() => setActiveSection('pending')}
-                  className="bg-orange-600 hover:bg-orange-700 h-16 flex flex-col gap-2"
-                >
-                  <FileText className="w-6 h-6" />
-                  <span>Review Scans</span>
-                </Button>
-                <Button 
-                  onClick={() => setActiveSection('completed')}
-                  className="bg-green-600 hover:bg-green-700 h-16 flex flex-col gap-2"
-                >
-                  <CheckCircle className="w-6 h-6" />
-                  <span>View Completed</span>
-                </Button>
-                <Button 
-                  onClick={() => {
-                    if (setActiveTab) {
-                      setActiveTab('google-ai');
-                    } else {
-                      window.location.href = '/dashboard?tab=google-ai';
-                    }
-                  }}
-                  className="bg-purple-600 hover:bg-purple-700 h-16 flex flex-col gap-2"
-                >
-                  <Brain className="w-6 h-6" />
-                  <span>AI Analysis</span>
-                </Button>
-                <Button 
-                  onClick={() => setShowStatsModal(true)}
-                  className="bg-blue-600 hover:bg-blue-700 h-16 flex flex-col gap-2"
-                >
-                  <TrendingUp className="w-6 h-6" />
-                  <span>Stats</span>
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+          <div className="flex flex-wrap gap-2.5">
+            <Button onClick={() => goToSection('pending')}>
+              <FileText className="mr-2 h-4 w-4" /> Open reading queue
+            </Button>
+            <Button variant="outline" onClick={() => goToSection('completed')}>
+              <CheckCircle className="mr-2 h-4 w-4" /> Completed reports
+            </Button>
+            <Button variant="outline" onClick={() => setActiveTab ? setActiveTab('google-ai') : undefined}>
+              <Brain className="mr-2 h-4 w-4" /> Analyse a scan
+            </Button>
+            <Button variant="outline" onClick={() => setShowStatsModal(true)}>
+              <TrendingUp className="mr-2 h-4 w-4" /> Statistics
+            </Button>
+          </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card className="bg-slate-800 border-slate-600">
+          {/*
+            A "Today's Productivity" panel stood here. It repeated the tiles
+            above, and its "Scans in the queue" added today's completed reports
+            to the pending ones, with `|| list.length` falling back to every
+            completed scan ever when none were done today.
+          */}
+          <div className="grid grid-cols-1 gap-6">
+            <Card className="bg-card border-border">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-white">
-                  <Activity className="w-5 h-5" />
-                  Today's Productivity
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="text-center">
-                    <div className="text-2xl font-bold text-green-400">
-                      {safeStats.completedToday || safeCompletedScans.length}
-                    </div>
-                    <div className="text-sm text-slate-400">Reviews Completed</div>
-                  </div>
-                  <div className="text-center">
-                    <div className="text-2xl font-bold text-orange-400">
-                      {safeStats.pendingReviews || safePendingScans.length}
-                    </div>
-                    <div className="text-sm text-slate-400">Still Pending</div>
-                  </div>
-                </div>
-                <div className="space-y-3">
-                  {/*
-                    A "Daily Target Progress" bar stood here, computed as
-                    completedToday / 30. No target of thirty reviews exists —
-                    not in the database, not in a setting, not anywhere. The
-                    denominator was typed, and the bar rendered a clinician's
-                    day as progress against a quota nobody set.
-
-                    What the queue can honestly report is its own size.
-                  */}
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-sm text-slate-300">
-                      <span>Scans in the queue</span>
-                      <span className="tabular-nums">
-                        {(safeStats.pendingReviews || safePendingScans.length) +
-                          (safeStats.completedToday || safeCompletedScans.length)}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500">
-                      Completed today plus still pending. There is no review quota.
-                    </p>
-                  </div>
-                  {/*
-                    A progress bar labelled "Detection Confidence" and filled to
-                    safeStats.accuracyRate — the server's literal 96 — stood here.
-                    A bar is a strong visual claim of a measured proportion, and
-                    there was no measurement behind it. It is replaced with the
-                    mean model confidence, labelled as such, and rendered only
-                    when a value exists.
-                  */}
-                  {safeStats.meanAiConfidencePct !== null && (
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-sm text-slate-300">
-                        <span>Mean AI confidence (not accuracy)</span>
-                        <span>{safeStats.meanAiConfidencePct}%</span>
-                      </div>
-                      <Progress value={safeStats.meanAiConfidencePct} className="h-2" />
-                    </div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-slate-800 border-slate-600">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-white">
+                <CardTitle className="flex items-center gap-2 text-foreground">
                   <Scan className="w-5 h-5" />
                   Recent High-Priority Cases
                 </CardTitle>
@@ -582,16 +464,16 @@ export default function RadiologistDashboard({
                     .filter(scan => scan.priority === 'urgent' || scan.priority === 'high')
                     .slice(0, 4)
                     .map((scan) => (
-                      <div key={scan.id} className="flex items-center justify-between p-3 bg-slate-700 rounded-lg hover:bg-slate-600 transition-colors">
+                      <div key={scan.id} className="flex items-center justify-between p-3 bg-muted rounded-lg hover:bg-muted transition-colors">
                         <div className="flex-1">
                           <div className="flex items-center gap-2 mb-1">
-                            <span className="font-medium text-white">{scan.patientName}</span>
+                            <span className="font-medium text-foreground">{scan.patientName}</span>
                             <Badge className={getPriorityColor(scan.priority)}>
                               {scan.priority}
                             </Badge>
                           </div>
-                          <p className="text-sm text-slate-400">{scan.scanType}</p>
-                          <p className="text-xs text-slate-500">
+                          <p className="text-sm text-muted-foreground">{scan.scanType}</p>
+                          <p className="text-xs text-muted-foreground">
                             AI: {scan.aiPrediction}
                             {scan.aiConfidence != null && ` (${scan.aiConfidence}% confidence)`}
                           </p>
@@ -600,14 +482,14 @@ export default function RadiologistDashboard({
                           variant="outline" 
                           size="sm"
                           onClick={() => setSelectedScan(scan)}
-                          className="border-slate-600 text-slate-300 hover:bg-slate-600"
+                          className="border-border text-muted-foreground hover:bg-muted"
                         >
                           <Eye className="w-4 h-4" />
                         </Button>
                       </div>
                     ))}
                   {safePendingScans.filter(s => s.priority === 'urgent' || s.priority === 'high').length === 0 && (
-                    <div className="text-center text-slate-400 py-4">
+                    <div className="text-center text-muted-foreground py-4">
                       No high-priority cases pending
                     </div>
                   )}
@@ -618,15 +500,15 @@ export default function RadiologistDashboard({
         </TabsContent>
 
         <TabsContent value="pending" className="space-y-4">
-          <Card className="bg-slate-800 border-slate-600">
+          <Card className="bg-card border-border">
             <CardHeader>
               <div className="flex items-center justify-between">
                 <div>
-                  <CardTitle className="text-white">Pending Scan Reviews</CardTitle>
+                  <CardTitle className="text-foreground">Pending Scan Reviews</CardTitle>
                   {/* Said "{filteredPending.length} scans awaiting review",
                       which drops as you type -- reporting the search result as
                       though it were the size of the queue. */}
-                  <div className="text-sm text-slate-400">
+                  <div className="text-sm text-muted-foreground">
                     {safePendingScans.length} scan
                     {safePendingScans.length === 1 ? '' : 's'} awaiting review
                     {filteredPending.length !== safePendingScans.length &&
@@ -637,7 +519,7 @@ export default function RadiologistDashboard({
                   onClick={() => refetchPending()}
                   variant="outline"
                   size="sm"
-                  className="border-slate-600 text-slate-300"
+                  className="border-border text-muted-foreground"
                 >
                   <RefreshCw className="w-4 h-4 mr-2" />
                   Refresh
@@ -650,12 +532,12 @@ export default function RadiologistDashboard({
                   placeholder="Search patient or scan type..."
                   value={searchText}
                   onChange={(e) => setSearchText(e.target.value)}
-                  className="bg-slate-700 border border-slate-600 rounded px-3 py-2 text-slate-200 outline-none"
+                  className="bg-muted border border-border rounded px-3 py-2 text-foreground outline-none"
                 />
                 <select
                   value={priorityFilter}
                   onChange={(e) => setPriorityFilter(e.target.value as any)}
-                  className="bg-slate-700 border border-slate-600 rounded px-3 py-2 text-slate-200"
+                  className="bg-muted border border-border rounded px-3 py-2 text-foreground"
                 >
                   <option value="all">All priorities</option>
                   <option value="urgent">Urgent</option>
@@ -666,7 +548,7 @@ export default function RadiologistDashboard({
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as any)}
-                  className="bg-slate-700 border border-slate-600 rounded px-3 py-2 text-slate-200"
+                  className="bg-muted border border-border rounded px-3 py-2 text-foreground"
                 >
                   <option value="submittedAt">Sort: Newest</option>
                   <option value="priority">Sort: Priority</option>
@@ -677,7 +559,7 @@ export default function RadiologistDashboard({
                 <div className="text-center py-8">
                   <AlertTriangle className="w-12 h-12 mx-auto mb-4 text-red-400" />
                   <h3 className="text-lg font-medium text-red-400 mb-2">Failed to Load Pending Reviews</h3>
-                  <p className="text-slate-400 mb-4">{pendingError ? (pendingError as Error).message || 'Unknown error' : 'Unknown error'}</p>
+                  <p className="text-muted-foreground mb-4">{pendingError ? (pendingError as Error).message || 'Unknown error' : 'Unknown error'}</p>
                   <Button 
                     onClick={handleRefreshPending} 
                     className="bg-red-600 hover:bg-red-700"
@@ -688,26 +570,26 @@ export default function RadiologistDashboard({
               ) : (
                 <div className="space-y-4">
                   {filteredPending.map((scan) => (
-                    <div key={scan.id} className="border border-slate-600 rounded-lg p-4 space-y-3 bg-slate-700 hover:bg-slate-600 transition-colors">
+                    <div key={scan.id} className="border border-border rounded-lg p-4 space-y-3 bg-muted hover:bg-muted transition-colors">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-3">
                           <div>
-                            <h4 className="font-medium text-white">{scan.patientName}</h4>
-                            <p className="text-sm text-slate-400">{scan.scanType}</p>
+                            <h4 className="font-medium text-foreground">{scan.patientName}</h4>
+                            <p className="text-sm text-muted-foreground">{scan.scanType}</p>
                           </div>
                           <Badge className={getPriorityColor(scan.priority)}>
                             {scan.priority}
                           </Badge>
                         </div>
                         <div className="text-right">
-                          <div className="text-sm text-slate-400">
+                          <div className="text-sm text-muted-foreground">
                             Submitted: {new Date(scan.submittedAt).toLocaleDateString()}
                           </div>
                           {/* Rendered "Dr. {null}" -- a bare "Dr." -- on every
                               row. A scan records no referring doctor, so there
                               is nothing to show unless one day there is. */}
                           {scan.referringDoctor && (
-                            <div className="text-sm text-slate-400">
+                            <div className="text-sm text-muted-foreground">
                               Dr. {scan.referringDoctor}
                             </div>
                           )}
@@ -753,7 +635,7 @@ export default function RadiologistDashboard({
 
                       <div className="flex gap-2">
                         <Button 
-                          className="flex-1 bg-blue-600 hover:bg-blue-700"
+                          className="flex-1"
                           onClick={() => setSelectedScan(scan)}
                         >
                           <Image className="w-4 h-4 mr-2" />
@@ -766,7 +648,7 @@ export default function RadiologistDashboard({
                             setReportText('');
                             setFindings('');
                           }}
-                          className="border-slate-600 text-slate-300 hover:bg-slate-600"
+                          className="border-border text-muted-foreground hover:bg-muted"
                         >
                           <FileText className="w-4 h-4 mr-2" />
                           Add Report
@@ -783,7 +665,7 @@ export default function RadiologistDashboard({
                     what you typed" are not the same news.
                   */}
                   {filteredPending.length === 0 && (
-                    <div className="text-center text-slate-400 py-8">
+                    <div className="text-center text-muted-foreground py-8">
                       <Scan className="w-16 h-16 mx-auto mb-4 opacity-50" />
                       {safePendingScans.length === 0 ? (
                         <>
@@ -811,12 +693,12 @@ export default function RadiologistDashboard({
         </TabsContent>
 
         <TabsContent value="completed" className="space-y-4">
-          <Card className="bg-slate-800 border-slate-600">
+          <Card className="bg-card border-border">
             <CardHeader>
               <div className="flex items-center justify-between">
                 <div>
-                  <CardTitle className="text-white">Today's Completed Reviews</CardTitle>
-                  <div className="text-sm text-slate-400">
+                  <CardTitle className="text-foreground">Today's Completed Reviews</CardTitle>
+                  <div className="text-sm text-muted-foreground">
                     {safeCompletedScans.length} scans completed today
                   </div>
                 </div>
@@ -824,7 +706,7 @@ export default function RadiologistDashboard({
                   onClick={() => refetchCompleted()}
                   variant="outline"
                   size="sm"
-                  className="border-slate-600 text-slate-300"
+                  className="border-border text-muted-foreground"
                 >
                   <RefreshCw className="w-4 h-4 mr-2" />
                   Refresh
@@ -836,7 +718,7 @@ export default function RadiologistDashboard({
                 <div className="text-center py-8">
                   <AlertTriangle className="w-12 h-12 mx-auto mb-4 text-red-400" />
                   <h3 className="text-lg font-medium text-red-400 mb-2">Failed to Load Completed Reviews</h3>
-                  <p className="text-slate-400 mb-4">{completedError ? (completedError as Error).message || 'Unknown error' : 'Unknown error'}</p>
+                  <p className="text-muted-foreground mb-4">{completedError ? (completedError as Error).message || 'Unknown error' : 'Unknown error'}</p>
                   <Button 
                     onClick={handleRefreshCompleted} 
                     className="bg-red-600 hover:bg-red-700"
@@ -847,14 +729,14 @@ export default function RadiologistDashboard({
               ) : (
                 <div className="space-y-4">
                   {safeCompletedScans.map((scan) => (
-                    <div key={scan.id} className="border border-slate-600 rounded-lg p-4 space-y-2 bg-slate-700">
+                    <div key={scan.id} className="border border-border rounded-lg p-4 space-y-2 bg-muted">
                       <div className="flex items-center justify-between">
                         <div>
-                          <h4 className="font-medium text-white">{scan.patientName}</h4>
-                          <p className="text-sm text-slate-400">{scan.scanType}</p>
+                          <h4 className="font-medium text-foreground">{scan.patientName}</h4>
+                          <p className="text-sm text-muted-foreground">{scan.scanType}</p>
                         </div>
                         <div className="text-right">
-                          <div className="text-sm text-slate-400">
+                          <div className="text-sm text-muted-foreground">
                             Completed: {new Date(scan.completedAt).toLocaleTimeString()}
                           </div>
                           {/* Read scan.aiAccuracy, which the server renamed to
@@ -863,7 +745,7 @@ export default function RadiologistDashboard({
                           {scan.aiConfidencePct != null && (
                             <div className="flex items-center gap-1">
                               <Star className="w-3 h-3 text-yellow-500" />
-                              <span className="text-xs text-slate-300">
+                              <span className="text-xs text-muted-foreground">
                                 AI confidence: {scan.aiConfidencePct}%
                               </span>
                             </div>
@@ -871,9 +753,9 @@ export default function RadiologistDashboard({
                         </div>
                       </div>
                       
-                      <div className="bg-slate-600 p-3 rounded">
-                        <div className="text-sm font-medium mb-1 text-slate-300">Findings:</div>
-                        <p className="text-sm text-slate-200">
+                      <div className="bg-muted p-3 rounded">
+                        <div className="text-sm font-medium mb-1 text-muted-foreground">Findings:</div>
+                        <p className="text-sm text-foreground">
                           {scan.findings || 'No findings were recorded.'}
                         </p>
                       </div>
@@ -890,7 +772,7 @@ export default function RadiologistDashboard({
                     </div>
                   ))}
                   {safeCompletedScans.length === 0 && (
-                    <div className="text-center text-slate-400 py-8">
+                    <div className="text-center text-muted-foreground py-8">
                       <CheckCircle className="w-16 h-16 mx-auto mb-4 opacity-50" />
                       <p className="font-medium">No completed reviews today</p>
                       <p className="text-sm">Reviews will appear here once completed.</p>
@@ -911,9 +793,9 @@ export default function RadiologistDashboard({
 
       {/* Enhanced Scan Review Modal */}
       <Dialog open={!!selectedScan} onOpenChange={() => { setSelectedScan(null); setReportOutcome(''); }}>
-        <DialogContent aria-describedby={undefined} className="bg-slate-800 border-slate-600 max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent aria-describedby={undefined} className="bg-card border-border max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-white flex items-center">
+            <DialogTitle className="text-foreground flex items-center">
               <Brain className="w-5 h-5 mr-2" />
               Scan Review - {selectedScan?.patientName}
             </DialogTitle>
@@ -922,31 +804,31 @@ export default function RadiologistDashboard({
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <Label className="text-slate-400">Patient</Label>
-                  <p className="text-white font-medium">{selectedScan.patientName}</p>
+                  <Label className="text-muted-foreground">Patient</Label>
+                  <p className="text-foreground font-medium">{selectedScan.patientName}</p>
                 </div>
                 <div>
-                  <Label className="text-slate-400">Scan Type</Label>
-                  <p className="text-white">{selectedScan.scanType}</p>
+                  <Label className="text-muted-foreground">Scan Type</Label>
+                  <p className="text-foreground">{selectedScan.scanType}</p>
                 </div>
                 <div>
-                  <Label className="text-slate-400">Priority</Label>
+                  <Label className="text-muted-foreground">Priority</Label>
                   <Badge className={getPriorityColor(selectedScan.priority)}>
                     {selectedScan.priority}
                   </Badge>
                 </div>
                 <div>
-                  <Label className="text-slate-400">Referring Doctor</Label>
+                  <Label className="text-muted-foreground">Referring Doctor</Label>
                   {/* "Dr. " followed by nothing, on every scan. */}
-                  <p className="text-white">
+                  <p className="text-foreground">
                     {selectedScan.referringDoctor
                       ? `Dr. ${selectedScan.referringDoctor}`
                       : 'Not recorded'}
                   </p>
                 </div>
                 <div>
-                  <Label className="text-slate-400">Submitted</Label>
-                  <p className="text-white">{new Date(selectedScan.submittedAt).toLocaleDateString()}</p>
+                  <Label className="text-muted-foreground">Submitted</Label>
+                  <p className="text-foreground">{new Date(selectedScan.submittedAt).toLocaleDateString()}</p>
                 </div>
               </div>
               
@@ -961,12 +843,12 @@ export default function RadiologistDashboard({
                 GET /api/scans/:id/image already existed and enforces its own
                 access check; nothing was calling it from here.
               */}
-              <div className="rounded border border-slate-600 bg-slate-900 overflow-hidden">
+              <div className="rounded border border-border bg-background overflow-hidden">
                 {selectedScan.hasImage === false ? (
                   <div className="p-8 text-center">
-                    <Image className="w-10 h-10 mx-auto mb-3 text-slate-600" />
-                    <p className="text-sm font-medium text-slate-300">No image stored</p>
-                    <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto">
+                    <Image className="w-10 h-10 mx-auto mb-3 text-muted-foreground" />
+                    <p className="text-sm font-medium text-muted-foreground">No image stored</p>
+                    <p className="mt-1 text-xs text-muted-foreground max-w-sm mx-auto">
                       This scan has no image on file, so there is nothing to display.
                       Any report written here rests on the record alone.
                     </p>
@@ -1007,22 +889,22 @@ export default function RadiologistDashboard({
 
               <div className="space-y-4">
                 <div>
-                  <Label className="text-white">Clinical Findings</Label>
+                  <Label className="text-foreground">Clinical Findings</Label>
                   <Textarea
                     value={findings}
                     onChange={(e) => setFindings(e.target.value)}
                     placeholder="Enter your clinical findings..."
-                    className="bg-slate-700 border-slate-600 text-white mt-2"
+                    className="bg-muted border-border text-foreground mt-2"
                     rows={4}
                   />
                 </div>
                 <div>
-                  <Label className="text-white">Recommendation</Label>
+                  <Label className="text-foreground">Recommendation</Label>
                   <Textarea
                     value={reportText}
                     onChange={(e) => setReportText(e.target.value)}
                     placeholder="Enter your recommendations..."
-                    className="bg-slate-700 border-slate-600 text-white mt-2"
+                    className="bg-muted border-border text-foreground mt-2"
                     rows={3}
                   />
                 </div>
@@ -1034,7 +916,7 @@ export default function RadiologistDashboard({
                   they stay at "not yet" forever.
                 */}
                 <div>
-                  <Label className="text-white">What is it? <span className="text-slate-400 font-normal">(optional — recorded as your specialist review)</span></Label>
+                  <Label className="text-foreground">What is it? <span className="text-muted-foreground font-normal">(optional — recorded as your specialist review)</span></Label>
                   <div className="grid grid-cols-3 gap-2 mt-2">
                     {([
                       ['malignant', 'Malignant', 'bg-red-900/50 text-red-200 border-red-700'],
@@ -1049,25 +931,25 @@ export default function RadiologistDashboard({
                         className={`rounded border px-3 py-2 text-sm transition-colors ${
                           reportOutcome === value
                             ? tone
-                            : 'border-slate-600 bg-slate-800 text-slate-300 hover:bg-slate-700'
+                            : 'border-border bg-card text-muted-foreground hover:bg-muted'
                         }`}
                       >
                         {label}
                       </button>
                     ))}
                   </div>
-                  <p className="text-xs text-slate-500 mt-1.5">
+                  <p className="text-xs text-muted-foreground mt-1.5">
                     Append-only. A biopsy or pathology result recorded later outranks this and does
                     not replace it. Leave blank if you are not making a call.
                   </p>
                 </div>
               </div>
 
-              <div className="flex justify-end space-x-2 pt-4 border-t border-slate-600">
+              <div className="flex justify-end space-x-2 pt-4 border-t border-border">
                 <Button
                   variant="outline"
                   onClick={() => { setSelectedScan(null); setReportOutcome(''); }}
-                  className="border-slate-600 text-slate-300"
+                  className="border-border text-muted-foreground"
                 >
                   Cancel
                 </Button>
@@ -1089,7 +971,7 @@ export default function RadiologistDashboard({
                     }
                   }}
                   disabled={!findings || !reportText || submitReportMutation.isPending}
-                  className="bg-green-600 hover:bg-green-700"
+                  className=""
                 >
                   {submitReportMutation.isPending ? 'Submitting...' : 'Submit Report'}
                 </Button>
@@ -1101,50 +983,50 @@ export default function RadiologistDashboard({
 
       {/* Stats Modal */}
       <Dialog open={showStatsModal} onOpenChange={setShowStatsModal}>
-        <DialogContent aria-describedby={undefined} className="bg-slate-800 border-slate-600 max-w-4xl">
+        <DialogContent aria-describedby={undefined} className="bg-card border-border max-w-4xl">
           <DialogHeader>
-            <DialogTitle className="text-white flex items-center">
+            <DialogTitle className="text-foreground flex items-center">
               <TrendingUp className="w-5 h-5 mr-2" />
               Radiologist Performance Statistics
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-6">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="bg-slate-700 p-4 rounded-lg text-center">
-                <div className="text-2xl font-bold text-orange-400">{safeStats.pendingReviews}</div>
-                <div className="text-sm text-slate-300">Pending Reviews</div>
+              <div className="bg-muted p-4 rounded-lg text-center">
+                <div className="text-2xl font-bold text-foreground">{safeStats.pendingReviews}</div>
+                <div className="text-sm text-muted-foreground">Pending Reviews</div>
               </div>
-              <div className="bg-slate-700 p-4 rounded-lg text-center">
-                <div className="text-2xl font-bold text-green-400">{safeStats.completedToday}</div>
-                <div className="text-sm text-slate-300">Completed Today</div>
+              <div className="bg-muted p-4 rounded-lg text-center">
+                <div className="text-2xl font-bold text-foreground">{safeStats.completedToday}</div>
+                <div className="text-sm text-muted-foreground">Completed Today</div>
               </div>
-              <div className="bg-slate-700 p-4 rounded-lg text-center">
-                <div className="text-2xl font-bold text-purple-400">
+              <div className="bg-muted p-4 rounded-lg text-center">
+                <div className="text-2xl font-bold text-foreground">
                   {safeStats.meanAiConfidencePct === null ? '—' : `${safeStats.meanAiConfidencePct}%`}
                 </div>
-                <div className="text-sm text-slate-300">Mean AI Confidence</div>
+                <div className="text-sm text-muted-foreground">Mean AI Confidence</div>
               </div>
-              <div className="bg-slate-700 p-4 rounded-lg text-center">
-                <div className="text-2xl font-bold text-blue-400">
+              <div className="bg-muted p-4 rounded-lg text-center">
+                <div className="text-2xl font-bold text-foreground">
                   {orDash(safeStats.medianReviewHours, 'h')}
                 </div>
-                <div className="text-sm text-slate-300">Median Review Time</div>
+                <div className="text-sm text-muted-foreground">Median Review Time</div>
               </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="bg-slate-700 p-4 rounded-lg">
-                <h3 className="text-white font-medium mb-3">Performance Metrics</h3>
+              <div className="bg-muted p-4 rounded-lg">
+                <h3 className="text-foreground font-medium mb-3">Performance Metrics</h3>
                 <div className="space-y-2">
                   <div className="flex justify-between">
-                    <span className="text-slate-300">Total Scans Reviewed</span>
-                    <span className="text-white">{safeStats.totalScansReviewed}</span>
+                    <span className="text-muted-foreground">Total Scans Reviewed</span>
+                    <span className="text-foreground">{safeStats.totalScansReviewed}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-300">Critical Cases</span>
+                    <span className="text-muted-foreground">Critical Cases</span>
                     <span className="text-red-400">{safeStats.criticalCases}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-300">Reviews measured (30d)</span>
+                    <span className="text-muted-foreground">Reviews measured (30d)</span>
                     <span className="text-blue-400">{safeStats.reviewsMeasured}</span>
                   </div>
                   {/*
@@ -1153,17 +1035,17 @@ export default function RadiologistDashboard({
                     outcomes and is reported where those live, with its
                     denominator and interval attached.
                   */}
-                  <div className="flex justify-between items-start gap-2 pt-2 border-t border-slate-600">
-                    <span className="text-slate-300">Model accuracy</span>
-                    <span className="text-slate-400 text-right text-xs max-w-[60%]">
+                  <div className="flex justify-between items-start gap-2 pt-2 border-t border-border">
+                    <span className="text-muted-foreground">Model accuracy</span>
+                    <span className="text-muted-foreground text-right text-xs max-w-[60%]">
                       Measured from confirmed outcomes, not from this queue. See the
                       model performance panel.
                     </span>
                   </div>
                 </div>
               </div>
-              <div className="bg-slate-700 p-4 rounded-lg">
-                <h3 className="text-white font-medium mb-3">Quick Actions</h3>
+              <div className="bg-muted p-4 rounded-lg">
+                <h3 className="text-foreground font-medium mb-3">Quick Actions</h3>
                 <div className="space-y-2">
                   <Button 
                     onClick={() => {
@@ -1172,7 +1054,7 @@ export default function RadiologistDashboard({
                       refetchCompleted();
                       toast({ title: "Statistics Updated", description: "Data refreshed successfully." });
                     }}
-                    className="w-full bg-green-600 hover:bg-green-700"
+                    className="w-full"
                     size="sm"
                   >
                     <RefreshCw className="w-4 h-4 mr-2" />
@@ -1181,9 +1063,9 @@ export default function RadiologistDashboard({
                   <Button 
                     onClick={() => {
                       setShowStatsModal(false);
-                      setActiveSection('pending');
+                      goToSection('pending');
                     }}
-                    className="w-full bg-orange-600 hover:bg-orange-700"
+                    className="w-full"
                     size="sm"
                   >
                     <FileText className="w-4 h-4 mr-2" />

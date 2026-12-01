@@ -179,7 +179,7 @@ export default function GenomicsPage({
       <Navigation user={user} onLoginSuccess={onLoginSuccess} solid />
     <main className="flex-1 w-full max-w-6xl mx-auto px-6 py-10 space-y-6">
       <div className="flex items-center gap-3">
-        <Dna className="w-8 h-8 text-blue-600 dark:text-blue-400" />
+        <Dna className="w-8 h-8 text-primary" />
         <div>
           <h1 className="text-2xl font-bold">Genomics</h1>
           <p className="text-sm text-muted-foreground">

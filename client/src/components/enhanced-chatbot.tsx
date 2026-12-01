@@ -687,13 +687,13 @@ export default function EnhancedChatbot({ user, onActionClick }: EnhancedChatbot
                     ? `Open health assistant, ${unreadCount} unread message${unreadCount === 1 ? '' : 's'}`
                     : 'Open health assistant'
               }
-              className={`relative w-16 h-16 rounded-full shadow-xl hover:shadow-2xl transform hover:scale-110 transition-all duration-300 ${
+              className={`relative w-14 h-14 rounded-full shadow-lg transition-colors ${
                 connectionError 
-                  ? 'bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-400 hover:to-red-400' 
-                  : 'bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500'
+                  ? 'bg-amber-600 hover:bg-amber-700' 
+                  : 'bg-cyan-700 hover:bg-cyan-800'
               }`}
             >
-              <MessageCircle className="w-8 h-8 text-white" aria-hidden="true" />
+              <MessageCircle className="w-6 h-6 text-white" aria-hidden="true" />
               {unreadCount > 0 && (
                 <Badge className="absolute -top-2 -right-2 bg-red-500 text-white min-w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold">
                   {unreadCount > 9 ? '9+' : unreadCount}
@@ -722,8 +722,8 @@ export default function EnhancedChatbot({ user, onActionClick }: EnhancedChatbot
               {/* Header */}
               <div className={`flex items-center justify-between p-4 border-b border-slate-200 dark:border-slate-700 text-white rounded-t-lg ${
                 connectionError 
-                  ? 'bg-gradient-to-r from-orange-500 to-red-500' 
-                  : 'bg-gradient-to-r from-blue-600 to-cyan-600'
+                  ? 'bg-amber-600' 
+                  : 'bg-cyan-700'
               }`}>
                 <div className="flex items-center space-x-3">
                   <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
@@ -779,10 +779,10 @@ export default function EnhancedChatbot({ user, onActionClick }: EnhancedChatbot
                       }`}>
                         <div className={`w-10 h-10 rounded-full flex items-center justify-center text-white text-sm font-semibold flex-shrink-0 ${
                           message.sender === 'user' 
-                            ? 'bg-blue-600' 
+                            ? 'bg-slate-600' 
                             : message.error
-                            ? 'bg-orange-500'
-                            : 'bg-gradient-to-r from-emerald-500 to-teal-600'
+                            ? 'bg-amber-600'
+                            : 'bg-cyan-700'
                         }`}>
                           {message.sender === 'user' ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
                         </div>

@@ -253,9 +253,9 @@ export default function RealTimeSkinScanner() {
 
   const getRiskColor = (risk: string) => {
     switch (risk) {
-      case 'high': return 'bg-red-100 text-red-800 border-red-200';
-      case 'medium': return 'bg-yellow-100 text-yellow-800 border-yellow-200';
-      default: return 'bg-green-100 text-green-800 border-green-200';
+      case 'high': return 'bg-muted/60 text-red-800 border-border';
+      case 'medium': return 'bg-muted/60 text-foreground border-border';
+      default: return 'bg-muted/60 text-foreground border-border';
     }
   };
 
@@ -301,12 +301,12 @@ export default function RealTimeSkinScanner() {
                 {/* Scanning overlay */}
                 {isScanning && (
                   <div className="absolute inset-0 bg-black/50 rounded-lg flex items-center justify-center">
-                    <div className="text-center text-white space-y-2">
+                    <div className="text-center text-foreground space-y-2">
                       <div className="animate-spin h-8 w-8 border-2 border-white border-t-transparent rounded-full mx-auto" />
                       <p>Analyzing skin...</p>
                       <div className="w-48 bg-white/20 rounded-full h-2">
                         <div 
-                          className="bg-white h-2 rounded-full transition-all duration-500"
+                          className="bg-card h-2 rounded-full transition-all duration-500"
                           style={{ width: `${scanProgress}%` }}
                         />
                       </div>
@@ -447,27 +447,27 @@ export default function RealTimeSkinScanner() {
               <div className="space-y-3">
                 <h4 className="font-semibold">ABCDE Analysis</h4>
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-sm">
-                  <div className="text-center p-2 bg-slate-50 dark:bg-slate-800 rounded">
+                  <div className="text-center p-2 bg-muted/50 rounded">
                     <div className="font-medium">A</div>
                     <div className="text-xs text-muted-foreground">Asymmetry</div>
                     <div className="font-bold">{scanResult.analysis.abcdeScore.asymmetry || 0}/2</div>
                   </div>
-                  <div className="text-center p-2 bg-slate-50 dark:bg-slate-800 rounded">
+                  <div className="text-center p-2 bg-muted/50 rounded">
                     <div className="font-medium">B</div>
                     <div className="text-xs text-muted-foreground">Border</div>
                     <div className="font-bold">{scanResult.analysis.abcdeScore.border || 0}/2</div>
                   </div>
-                  <div className="text-center p-2 bg-slate-50 dark:bg-slate-800 rounded">
+                  <div className="text-center p-2 bg-muted/50 rounded">
                     <div className="font-medium">C</div>
                     <div className="text-xs text-muted-foreground">Color</div>
                     <div className="font-bold">{scanResult.analysis.abcdeScore.color || 0}/2</div>
                   </div>
-                  <div className="text-center p-2 bg-slate-50 dark:bg-slate-800 rounded">
+                  <div className="text-center p-2 bg-muted/50 rounded">
                     <div className="font-medium">D</div>
                     <div className="text-xs text-muted-foreground">Diameter</div>
                     <div className="font-bold">{scanResult.analysis.abcdeScore.diameter || 0}/2</div>
                   </div>
-                  <div className="text-center p-2 bg-slate-50 dark:bg-slate-800 rounded">
+                  <div className="text-center p-2 bg-muted/50 rounded">
                     <div className="font-medium">E</div>
                     <div className="text-xs text-muted-foreground">Evolving</div>
                     <div className="font-bold">{scanResult.analysis.abcdeScore.evolving || 0}/2</div>

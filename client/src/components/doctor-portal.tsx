@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { StatTile, formatStat } from "./portal/stat-tile";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useWebSocketRealTime } from "@/hooks/useWebSocketRealTime";
@@ -475,10 +476,10 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
 
   const getRiskColor = (risk: string) => {
     switch (risk) {
-      case 'high': return 'bg-red-100 text-red-800 border-red-300';
-      case 'medium': return 'bg-yellow-100 text-yellow-800 border-yellow-300';
-      case 'low': return 'bg-green-100 text-green-800 border-green-300';
-      default: return 'bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-600';
+      case 'high': return 'bg-muted/60 text-red-800 border-border';
+      case 'medium': return 'bg-muted/60 text-foreground border-border';
+      case 'low': return 'bg-muted/60 text-foreground border-border';
+      default: return 'bg-muted text-foreground border-border';
     }
   };
 
@@ -486,211 +487,48 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
   // coloured a patient 'stable' green, 'follow-up' yellow and 'critical' red —
   // from a field the server set to the literal 'stable' for everyone.
 
+  /*
+   * The portal shell already says whose portal this is. This component drew a
+   * second header beneath it — "Doctor Portal / Welcome back, Dr. Dr …", the
+   * prefix doubled for anyone whose name already carried it — and a "Connected
+   * / Offline" pill wired to a hard-coded `isConnected: false`, so every doctor
+   * was told the system was offline while it was working.
+   */
+  const tiles: Array<{ label: string; value: unknown; icon: any; hint?: string; tone?: 'attention' | 'critical'; to?: string }> = [
+    { label: 'Patients in your care', value: stats?.activePatients, icon: Users, to: 'patients' },
+    { label: "Today's appointments", value: stats?.todaysAppointments, icon: Calendar, to: 'appointments',
+      hint: stats?.upcomingAppointments != null ? `${stats.upcomingAppointments} upcoming` : undefined },
+    { label: 'Reports to write', value: stats?.pendingReports, icon: FileText, to: 'reports',
+      tone: (stats?.pendingReports ?? 0) > 0 ? 'attention' : undefined },
+    { label: 'Critical cases', value: stats?.criticalCases, icon: AlertTriangle, to: 'reports',
+      tone: (stats?.criticalCases ?? 0) > 0 ? 'critical' : undefined,
+      hint: (stats?.criticalCases ?? 0) > 0 ? 'Need your attention' : undefined },
+  ];
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-900">
-      {/* Header */}
-      <div className="bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-4">
-              <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 bg-blue-600 rounded-lg flex items-center justify-center">
-                  <Stethoscope className="w-6 h-6 text-white" />
-                </div>
-                <div>
-                  <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
-                    Doctor Portal
-                  </h1>
-                  <p className="text-sm text-slate-600 dark:text-slate-400">Welcome back, Dr. {user.fullName}</p>
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center space-x-4">
-              <div className="flex items-center space-x-2 px-3 py-1 bg-slate-100 dark:bg-slate-700 rounded-full">
-                <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-yellow-500'}`}></div>
-                <span className="text-xs text-slate-600 dark:text-slate-400">
-                  {isConnected ? 'Connected' : 'Offline'}
-                </span>
-              </div>
-              <div className="relative" ref={notificationRef}>
-                <Button 
-                  variant="ghost" 
-                  size="sm" 
-                  className="relative"
-                  onClick={() => setShowNotifications(!showNotifications)}
-                >
-                  <Bell className="w-4 h-4" />
-                  {(notifications as any[])?.length > 0 && (
-                    <div className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full flex items-center justify-center">
-                      <span className="text-xs text-white">{(notifications as any[]).length}</span>
-                    </div>
-                  )}
-                </Button>
-                {showNotifications && (
-                  <div className="absolute right-0 top-full mt-2 w-80 bg-slate-800 border border-slate-600 rounded-lg shadow-lg z-50">
-                    <div className="p-3 border-b border-slate-600">
-                      <h3 className="font-medium text-white">Notifications</h3>
-                    </div>
-                    <div className="max-h-64 overflow-y-auto">
-                      {(notifications as any[])?.length > 0 ? (
-                        (notifications as any[]).map((notification: any, index: number) => (
-                          <div 
-                            key={index} 
-                            className="p-3 border-b border-slate-700 hover:bg-slate-700 cursor-pointer transition-colors"
-                            onClick={() => {
-                              if (notification.type === 'scan_result') {
-                                setActiveTab?.('scans');
-                              } else if (notification.type === 'appointment') {
-                                setActiveTab?.('appointments');
-                              }
-                              setShowNotifications(false);
-                            }}
-                          >
-                            <p className="text-sm text-white">{notification.message}</p>
-                            <p className="text-xs text-slate-400 mt-1">{notification.timestamp}</p>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="p-4 text-center text-slate-400">
-                          <Bell className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                          <p className="text-sm">No new notifications</p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-              <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
-                <RefreshCw className="w-4 h-4 mr-2" />
-                Refresh
-              </Button>
-            </div>
+    <div className="space-y-6">
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {statsError ? (
+          <div className="col-span-full rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+            Your counters could not be loaded. Some features may be limited.
           </div>
-        </div>
+        ) : (
+          tiles.map((t) => (
+            <StatTile
+              key={t.label}
+              label={t.label}
+              icon={t.icon}
+              value={formatStat(t.value)}
+              hint={t.hint}
+              tone={t.tone}
+              loading={statsLoading}
+              onClick={t.to ? () => setActiveTab?.(t.to!) : undefined}
+            />
+          ))
+        )}
       </div>
 
-      {/* Main Content */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        {/* Performance Metrics */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-8">
-          {statsLoading ? (
-            Array.from({ length: 6 }).map((_, i) => (
-              <Card key={i} className="bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 shadow-sm">
-                <CardContent className="p-6">
-                  <div className="animate-pulse">
-                    <div className="h-4 bg-slate-200 dark:bg-slate-700 rounded w-3/4 mb-2"></div>
-                    <div className="h-8 bg-slate-200 dark:bg-slate-700 rounded w-1/2"></div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))
-          ) : statsError ? (
-            <div className="col-span-full">
-              <Card className="bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200 dark:border-yellow-800">
-                <CardContent className="p-6 text-center">
-                  <AlertTriangle className="w-12 h-12 text-yellow-500 mx-auto mb-4" />
-                  <p className="text-yellow-700 dark:text-yellow-300">Unable to load dashboard statistics</p>
-                  <p className="text-sm text-yellow-600 dark:text-yellow-400 mt-1">Some features may be limited</p>
-                </CardContent>
-              </Card>
-            </div>
-          ) : (
-            <>
-              <Card className="bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow">
-                <CardContent className="p-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-slate-600 dark:text-slate-400">Active Patients</p>
-                      <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">{stats?.activePatients || 0}</p>
-                    </div>
-                    <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900/20 rounded-lg flex items-center justify-center">
-                      <Users className="w-6 h-6 text-blue-600 dark:text-blue-400" />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow">
-                <CardContent className="p-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-slate-600 dark:text-slate-400">Today's Appointments</p>
-                      <p className="text-2xl font-bold text-green-600 dark:text-green-400">{stats?.todaysAppointments || 0}</p>
-                    </div>
-                    <div className="w-12 h-12 bg-green-100 dark:bg-green-900/20 rounded-lg flex items-center justify-center">
-                      <Calendar className="w-6 h-6 text-green-600 dark:text-green-400" />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow">
-                <CardContent className="p-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-slate-600 dark:text-slate-400">Pending Reports</p>
-                      <p className="text-2xl font-bold text-yellow-600 dark:text-yellow-400">{stats?.pendingReports || 0}</p>
-                    </div>
-                    <div className="w-12 h-12 bg-yellow-100 dark:bg-yellow-900/20 rounded-lg flex items-center justify-center">
-                      <FileText className="w-6 h-6 text-yellow-600 dark:text-yellow-400" />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow">
-                <CardContent className="p-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-slate-600 dark:text-slate-400">Critical Cases</p>
-                      <p className="text-2xl font-bold text-red-600 dark:text-red-400">{stats?.criticalCases || 0}</p>
-                    </div>
-                    <div className="w-12 h-12 bg-red-100 dark:bg-red-900/20 rounded-lg flex items-center justify-center">
-                      <AlertTriangle className="w-6 h-6 text-red-600 dark:text-red-400" />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/*
-                The "Avg Consultation" and "Patient Satisfaction" tiles that stood
-                here are replaced. They rendered stats.avgConsultationTime and
-                stats.patientSatisfaction, which the server returned as the
-                literals '18m' and 94 — this platform has no consultation timer
-                and runs no satisfaction survey, so neither figure had a source.
-                Both tiles now show counts of rows this clinician owns.
-              */}
-              <Card className="bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow">
-                <CardContent className="p-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-slate-600 dark:text-slate-400">Upcoming Appointments</p>
-                      <p className="text-2xl font-bold text-purple-600 dark:text-purple-400">{stats?.upcomingAppointments ?? '—'}</p>
-                    </div>
-                    <div className="w-12 h-12 bg-purple-100 dark:bg-purple-900/20 rounded-lg flex items-center justify-center">
-                      <Clock className="w-6 h-6 text-purple-600 dark:text-purple-400" />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow">
-                <CardContent className="p-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-slate-600 dark:text-slate-400">Appointments Completed</p>
-                      <p className="text-2xl font-bold text-cyan-600 dark:text-cyan-400">{stats?.appointmentsCompleted ?? '—'}</p>
-                    </div>
-                    <div className="w-12 h-12 bg-cyan-100 dark:bg-cyan-900/20 rounded-lg flex items-center justify-center">
-                      <Star className="w-6 h-6 text-cyan-600 dark:text-cyan-400" />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            </>
-          )}
-        </div>
-        
         {/*
           Says which lists failed, and says plainly that a failed list is not an
           empty one.
@@ -728,77 +566,96 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
 
         {/* Overview Content */}
         <div className="mt-6 space-y-6">
-            {/* Quick Actions */}
-            <Card className="bg-slate-800 border-slate-600">
-              <CardHeader>
-                <CardTitle className="text-white">Quick Actions</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                  <Button 
-                    onClick={() => {
-                      setActiveTab?.('patients');
-                      if (onSectionChange) onSectionChange('patients');
-                    }}
-                    className="bg-blue-600 hover:bg-blue-700 h-16 flex flex-col gap-2"
-                  >
-                    <Users className="w-6 h-6" />
-                    <span>View Patients</span>
-                  </Button>
-                  <Button 
-                    onClick={() => setShowScheduleDialog(true)}
-                    className="bg-green-600 hover:bg-green-700 h-16 flex flex-col gap-2"
-                  >
-                    <Calendar className="w-6 h-6" />
-                    <span>Schedule Appointment</span>
-                  </Button>
-                  <Button 
-                    onClick={() => setActiveTab?.('reports')}
-                    className="bg-purple-600 hover:bg-purple-700 h-16 flex flex-col gap-2"
-                  >
-                    <FileText className="w-6 h-6" />
-                    <span>Review Reports</span>
-                  </Button>
-                  <Button 
-                    onClick={() => setActiveTab?.('google-ai')}
-                    className="bg-orange-600 hover:bg-orange-700 h-16 flex flex-col gap-2"
-                  >
-                    <Brain className="w-6 h-6" />
-                    <span>AI Diagnostics</span>
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+            <div className="flex flex-wrap gap-2.5">
+              <Button onClick={() => setActiveTab?.('reports')}>
+                <FileText className="mr-2 h-4 w-4" /> Write reports
+              </Button>
+              <Button variant="outline" onClick={() => { setActiveTab?.('patients'); onSectionChange?.('patients'); }}>
+                <Users className="mr-2 h-4 w-4" /> My patients
+              </Button>
+              <Button variant="outline" onClick={() => setShowScheduleDialog(true)}>
+                <Calendar className="mr-2 h-4 w-4" /> Book an appointment
+              </Button>
+              <Button variant="outline" onClick={() => setActiveTab?.('google-ai')}>
+                <Brain className="mr-2 h-4 w-4" /> Analyse a scan
+              </Button>
+        <div className="relative ml-auto" ref={notificationRef}>
+                <Button 
+                  variant="ghost" 
+                  className="relative"
+                  onClick={() => setShowNotifications(!showNotifications)}
+                  aria-expanded={showNotifications}
+                >
+                  <Bell className="w-4 h-4 mr-2" /> Notifications
+                  {(notifications as any[])?.length > 0 && (
+                    <div className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full flex items-center justify-center">
+                      <span className="text-xs text-white">{(notifications as any[]).length}</span>
+                    </div>
+                  )}
+                </Button>
+                {showNotifications && (
+                  <div className="absolute right-0 top-full mt-2 w-80 bg-card border border-border rounded-lg shadow-lg z-50">
+                    <div className="p-3 border-b border-border">
+                      <h3 className="font-medium text-foreground">Notifications</h3>
+                    </div>
+                    <div className="max-h-64 overflow-y-auto">
+                      {(notifications as any[])?.length > 0 ? (
+                        (notifications as any[]).map((notification: any, index: number) => (
+                          <div 
+                            key={index} 
+                            className="p-3 border-b border-border hover:bg-muted cursor-pointer transition-colors"
+                            onClick={() => {
+                              if (notification.type === 'scan_result') {
+                                // 'scans' is not a doctor's section; results to report are under Reports.
+                                setActiveTab?.('reports');
+                              } else if (notification.type === 'appointment') {
+                                setActiveTab?.('appointments');
+                              }
+                              setShowNotifications(false);
+                            }}
+                          >
+                            <p className="text-sm text-foreground">{notification.message}</p>
+                            <p className="text-xs text-muted-foreground mt-1">{notification.timestamp}</p>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="p-4 text-center text-muted-foreground">
+                          <Bell className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                          <p className="text-sm">No new notifications</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
               {/* Today's Appointments */}
-              <Card className="bg-slate-800 border-slate-600 shadow-sm">
+              <Card className="bg-card border-border shadow-sm">
                 <CardHeader className="pb-4">
                   <div className="flex items-center justify-between">
-                    <CardTitle className="flex items-center text-white">
+                    <CardTitle className="flex items-center text-foreground">
                       <Calendar className="w-5 h-5 mr-2 text-blue-400" />
-                      Today's Appointments
+                      Upcoming appointments
                     </CardTitle>
-                    <Badge variant="outline" className="text-green-400 border-green-400 bg-green-900/20">
-                      Live
-                    </Badge>
                   </div>
                 </CardHeader>
                 <CardContent className="pt-0">
                   {appointments.length === 0 ? (
                     <div className="text-center py-12">
-                      <Calendar className="w-12 h-12 text-slate-400 mx-auto mb-4" />
-                      <p className="text-slate-400">No appointments scheduled for today</p>
+                      <Calendar className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
+                      <p className="text-muted-foreground">No upcoming appointments</p>
                     </div>
                   ) : (
                     <div className="space-y-3">
                       {appointments.map((appointment) => (
-                        <div key={appointment.id} className="p-4 bg-slate-700 rounded-lg border border-slate-600">
+                        <div key={appointment.id} className="p-4 bg-muted rounded-lg border border-border">
                           <div className="flex justify-between items-start">
                             <div className="flex-1">
-                              <p className="font-medium text-white">{appointment.patientName}</p>
-                              <p className="text-sm text-slate-300 mt-1">{appointment.reason}</p>
-                              <p className="text-sm text-slate-400 mt-1">{appointment.time}</p>
+                              <p className="font-medium text-foreground">{appointment.patientName}</p>
+                              <p className="text-sm text-muted-foreground mt-1">{appointment.reason}</p>
+                              <p className="text-sm text-muted-foreground mt-1">{appointment.time}</p>
                             </div>
                             <div className="flex items-center space-x-2">
                               <AlertTriangle className={`w-4 h-4 ${getPriorityColor(appointment.priority)}`} />
@@ -838,17 +695,17 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
               </Card>
 
               {/* Recent Patient Scans */}
-              <Card className="bg-slate-800 border-slate-600 shadow-sm">
+              <Card className="bg-card border-border shadow-sm">
                 <CardHeader>
-                  <CardTitle className="flex items-center text-white">
+                  <CardTitle className="flex items-center text-foreground">
                     <Activity className="w-5 h-5 mr-2 text-blue-400" />
                     Recent Patient Scans
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="text-center py-12">
-                    <Activity className="w-12 h-12 text-slate-400 mx-auto mb-4" />
-                    <p className="text-slate-400">No recent scans available</p>
+                    <Activity className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
+                    <p className="text-muted-foreground">No recent scans available</p>
                   </div>
                 </CardContent>
               </Card>
@@ -856,9 +713,9 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
             
             {/* Pending Reports Section */}
             {reports.length > 0 && (
-              <Card className="bg-slate-800 border-slate-600 shadow-sm mt-6">
+              <Card className="bg-card border-border shadow-sm mt-6">
                 <CardHeader>
-                  <CardTitle className="flex items-center justify-between text-white">
+                  <CardTitle className="flex items-center justify-between text-foreground">
                     <div className="flex items-center">
                       <FileText className="w-5 h-5 mr-2 text-blue-400" />
                       Pending Reports for Review
@@ -871,11 +728,11 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
                 <CardContent>
                   <div className="space-y-2">
                     {reports.slice(0, 3).map((report) => (
-                      <div key={report.id} className="p-3 bg-slate-700 rounded-lg border border-slate-600">
+                      <div key={report.id} className="p-3 bg-muted rounded-lg border border-border">
                         <div className="flex justify-between items-center">
                           <div className="flex-1">
-                            <p className="font-medium text-white text-sm">{report.patientName}</p>
-                            <p className="text-xs text-slate-400">{report.scanType} • {new Date(report.submittedAt).toLocaleDateString()}</p>
+                            <p className="font-medium text-foreground text-sm">{report.patientName}</p>
+                            <p className="text-xs text-muted-foreground">{report.scanType} • {new Date(report.submittedAt).toLocaleDateString()}</p>
                           </div>
                           <div className="flex items-center gap-2">
                             <Badge className={`text-xs px-2 py-1 ${
@@ -889,7 +746,7 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
                               size="sm" 
                               onClick={() => approveReportMutation.mutate({ reportId: report.id })}
                               disabled={approveReportMutation.isPending}
-                              className="bg-green-600 hover:bg-green-700 text-xs px-2 py-1 h-6"
+                              className="text-xs px-2 py-1 h-6"
                             >
                               <CheckCircle className="w-3 h-3 mr-1" />
                               Approve
@@ -901,11 +758,11 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
                   </div>
                   
                   {reports.length > 3 && (
-                    <div className="mt-4 pt-3 border-t border-slate-600">
+                    <div className="mt-4 pt-3 border-t border-border">
                       <Button 
                         variant="outline" 
                         size="sm" 
-                        className="w-full text-slate-300 border-slate-600 hover:bg-slate-700"
+                        className="w-full text-muted-foreground border-border hover:bg-muted"
                         onClick={() => setActiveTab?.('reports')}
                       >
                         View All {reports.length} Reports
@@ -919,9 +776,9 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
 
         {/* Patient Management Section */}
         {patients.length > 0 && (
-          <Card className="bg-slate-800 border-slate-600 shadow-sm mt-6">
+          <Card className="bg-card border-border shadow-sm mt-6">
             <CardHeader>
-              <CardTitle className="flex items-center text-white">
+              <CardTitle className="flex items-center text-foreground">
                 <Users className="w-5 h-5 mr-2 text-blue-400" />
                 Active Patients Overview
               </CardTitle>
@@ -929,11 +786,11 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
             <CardContent>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {patients.slice(0, 6).map((patient) => (
-                  <div key={patient.id} className="p-4 bg-slate-700 rounded-lg border border-slate-600">
+                  <div key={patient.id} className="p-4 bg-muted rounded-lg border border-border">
                     <div className="flex justify-between items-start mb-2">
                       <div>
-                        <p className="font-medium text-white">{patient.name}</p>
-                        <p className="text-sm text-slate-400">
+                        <p className="font-medium text-foreground">{patient.name}</p>
+                        <p className="text-sm text-muted-foreground">
                           {patient.age === null ? 'Age not recorded' : `${patient.age} years`}
                           {', '}
                           {patient.gender ?? 'gender not recorded'}
@@ -949,10 +806,10 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
                           {patient.highestScanRisk.toUpperCase()} SCAN
                         </Badge>
                       ) : (
-                        <Badge className="bg-slate-600 text-slate-200">NO SCAN FINDING</Badge>
+                        <Badge className="bg-muted text-foreground">NO SCAN FINDING</Badge>
                       )}
                     </div>
-                    <div className="text-xs text-slate-400 space-y-1">
+                    <div className="text-xs text-muted-foreground space-y-1">
                       <p>
                         Last appointment with you:{' '}
                         {patient.lastVisit
@@ -991,8 +848,8 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
 
         {/* Schedule Appointment Dialog - Enhanced Professional Styling */}
         <Dialog open={showScheduleDialog} onOpenChange={setShowScheduleDialog}>
-          <DialogContent aria-describedby={undefined} className="max-w-lg bg-gradient-to-br from-blue-50 to-indigo-100 border-2 border-blue-300 shadow-xl" data-enhanced="v2">
-            <DialogHeader className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-t-lg -m-6 mb-6 p-6">
+          <DialogContent aria-describedby={undefined} className="max-w-lg" data-enhanced="v2">
+            <DialogHeader>
               <DialogTitle className="flex items-center gap-3 text-xl">
                 <div className="w-8 h-8 bg-white bg-opacity-20 rounded-full flex items-center justify-center">
                   <Calendar className="w-5 h-5" />
@@ -1008,7 +865,7 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
                   Select Patient
                 </Label>
                 <Select value={scheduleForm.patientId} onValueChange={(value) => setScheduleForm({...scheduleForm, patientId: value})}>
-                  <SelectTrigger className="border-2 border-blue-300 focus:border-blue-500 bg-blue-50 focus:bg-white">
+                  <SelectTrigger className="border-2 border-border focus:border-blue-500 bg-muted/60 focus:bg-card">
                     <SelectValue placeholder="Choose a patient" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1042,7 +899,7 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
                       }
                     }}
                     min={new Date().toISOString().split('T')[0]}
-                    className="border-2 border-blue-300 focus:border-blue-500 bg-blue-50 focus:bg-white"
+                    className="border-2 border-border focus:border-blue-500 bg-muted/60 focus:bg-card"
                   />
                 </div>
                 <div className="space-y-2">
@@ -1120,7 +977,7 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
                 <Button 
                   onClick={handleScheduleAppointment}
                   disabled={scheduleAppointmentMutation.isPending || !scheduleForm.patientId || !scheduleForm.date || !scheduleForm.time || !scheduleForm.type}
-                  className="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-semibold py-3 shadow-lg transition-all duration-200 transform hover:scale-105"
+                  className="flex-1"
                 >
                   {scheduleAppointmentMutation.isPending ? (
                     <>
@@ -1138,7 +995,7 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
                   variant="outline" 
                   onClick={() => setShowScheduleDialog(false)}
                   disabled={scheduleAppointmentMutation.isPending}
-                  className="flex-1 border-2 border-slate-300 dark:border-slate-600 hover:border-gray-400"
+                  className="flex-1 border border-border hover:border-gray-400"
                 >
                   <XCircle className="w-4 h-4 mr-2" />
                   Cancel
@@ -1151,36 +1008,36 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
         {/* Appointment Management Dialog */}
         {selectedAppointment && (
           <Dialog open={!!selectedAppointment} onOpenChange={() => setSelectedAppointment(null)}>
-            <DialogContent aria-describedby={undefined} className="bg-slate-800 border-slate-700">
+            <DialogContent aria-describedby={undefined} className="bg-card border-border">
               <DialogHeader>
-                <DialogTitle className="text-white">Manage Appointment</DialogTitle>
+                <DialogTitle className="text-foreground">Manage Appointment</DialogTitle>
               </DialogHeader>
               
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <Label className="text-slate-300">Patient</Label>
-                    <p className="text-white">{selectedAppointment.patientName}</p>
+                    <Label className="text-muted-foreground">Patient</Label>
+                    <p className="text-foreground">{selectedAppointment.patientName}</p>
                   </div>
                   <div>
-                    <Label className="text-slate-300">Time</Label>
-                    <p className="text-white">{selectedAppointment.time}</p>
+                    <Label className="text-muted-foreground">Time</Label>
+                    <p className="text-foreground">{selectedAppointment.time}</p>
                   </div>
                 </div>
                 
                 <div>
-                  <Label className="text-slate-300">Reason</Label>
-                  <p className="text-white">{selectedAppointment.reason}</p>
+                  <Label className="text-muted-foreground">Reason</Label>
+                  <p className="text-foreground">{selectedAppointment.reason}</p>
                 </div>
                 
                 <div>
-                  <Label htmlFor="notes" className="text-slate-300">Notes</Label>
+                  <Label htmlFor="notes" className="text-muted-foreground">Notes</Label>
                   <Textarea
                     id="notes"
                     value={appointmentNotes}
                     onChange={(e) => setAppointmentNotes(e.target.value)}
                     placeholder="Add notes about this appointment..."
-                    className="bg-slate-700 border-slate-600 text-white"
+                    className="bg-muted border-border text-foreground"
                   />
                 </div>
                 
@@ -1188,7 +1045,7 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
                   <Button 
                     onClick={() => handleAppointmentAction('accept')}
                     disabled={appointmentActionMutation.isPending}
-                    className="bg-green-600 hover:bg-green-700"
+                    className=""
                   >
                     <CheckCircle className="w-4 h-4 mr-2" />
                     Accept
@@ -1204,7 +1061,7 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
                   <Button 
                     onClick={() => handleAppointmentAction('complete')}
                     disabled={appointmentActionMutation.isPending}
-                    className="bg-blue-600 hover:bg-blue-700"
+                    className=""
                   >
                     <CheckCircle className="w-4 h-4 mr-2" />
                     Complete
@@ -1222,7 +1079,6 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
             </DialogContent>
           </Dialog>
         )}
-      </div>
     </div>
   );
 }

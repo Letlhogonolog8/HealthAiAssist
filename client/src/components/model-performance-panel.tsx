@@ -59,13 +59,13 @@ export default function ModelPerformancePanel({
 
   return (
     <div className="space-y-3">
-      <p className={`text-xs ${dark ? "text-slate-400" : "text-slate-400"}`}>
+      <p className={`text-xs ${dark ? "text-muted-foreground" : "text-muted-foreground"}`}>
         Balanced accuracy on a held-out test set. Screening triage only — every
         result requires clinician review.
       </p>
 
       {isLoading && (
-        <p className={`text-sm ${dark ? "text-slate-400" : "text-slate-400"}`}>
+        <p className={`text-sm ${dark ? "text-muted-foreground" : "text-muted-foreground"}`}>
           Loading measured performance…
         </p>
       )}
@@ -80,8 +80,8 @@ export default function ModelPerformancePanel({
               key={id}
               className={`flex items-center justify-between rounded-lg border p-3 ${
                 dark
-                  ? "border-slate-600 bg-slate-800"
-                  : "border-slate-200 bg-slate-100"
+                  ? "border-border bg-card"
+                  : "border-border bg-muted"
               }`}
             >
               <div className="flex items-center gap-2">
@@ -90,15 +90,15 @@ export default function ModelPerformancePanel({
                     className={`w-4 h-4 ${dark ? "text-purple-400" : "text-purple-700"}`}
                   />
                 ) : (
-                  <CircleSlash className="w-4 h-4 text-slate-400" />
+                  <CircleSlash className="w-4 h-4 text-muted-foreground" />
                 )}
                 <span
                   className={
                     measured
                       ? dark
-                        ? "text-slate-200"
-                        : "font-medium text-slate-900"
-                      : "text-slate-400"
+                        ? "text-foreground"
+                        : "font-medium text-foreground"
+                      : "text-muted-foreground"
                   }
                 >
                   {LABELS[id]}
@@ -108,19 +108,19 @@ export default function ModelPerformancePanel({
               {measured ? (
                 <div className="flex items-center gap-3 tabular-nums">
                   <span
-                    className={`text-xs ${dark ? "text-slate-400" : "text-slate-400"}`}
+                    className={`text-xs ${dark ? "text-muted-foreground" : "text-muted-foreground"}`}
                   >
                     sens {(card!.evaluation!.sensitivity * 100).toFixed(1)}% · spec{" "}
                     {(card!.evaluation!.specificity * 100).toFixed(1)}%
                   </span>
                   <span
-                    className={`font-bold ${dark ? "text-cyan-300" : "text-slate-900"}`}
+                    className={`font-bold ${dark ? "text-cyan-300" : "text-foreground"}`}
                   >
                     {(card!.evaluation!.balancedAccuracy * 100).toFixed(1)}%
                   </span>
                 </div>
               ) : (
-                <span className="text-xs text-slate-400">
+                <span className="text-xs text-muted-foreground">
                   {card?.disabledReason ? "Disabled — failed evaluation" : "No model"}
                 </span>
               )}
