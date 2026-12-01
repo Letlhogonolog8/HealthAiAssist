@@ -63,14 +63,19 @@ const LIMITS = [
   "An image outside what a model was measured on is refused and sent to a clinician, not guessed at.",
 ];
 
-export default function AboutAISection() {
+/**
+ * `headingLevel` lets the /about page make this its page title (h1) while any
+ * page embedding it as one section among others keeps it an h2.
+ */
+export default function AboutAISection({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" } = {}) {
+  const Heading = headingLevel;
   return (
     <section id="about" className="bg-slate-900 py-20">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-6xl mx-auto px-6">
         <div className="text-center space-y-4 mb-16">
-          <h2 className="text-3xl md:text-4xl font-bold text-white">
+          <Heading className="text-3xl md:text-4xl font-bold text-white">
             HealthAI Assistant: AI-assisted triage for clinician review
-          </h2>
+          </Heading>
           <p className="text-xl text-slate-400 max-w-4xl mx-auto">
             It helps clinicians decide what to read first. It does not decide what a scan shows.
           </p>

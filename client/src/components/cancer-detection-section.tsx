@@ -153,7 +153,7 @@ export default function CancerDetectionSection() {
         {manifest && (
           <dl className="mt-8 grid gap-x-8 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 text-xs text-slate-400">
             {ORDER.map((status) => (
-              <div key={status} className="flex gap-2">
+              <div key={status} className="flex items-start gap-2">
                 <dt className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium ${STYLE[status].badge}`}>
                   {LABEL[status]}
                 </dt>

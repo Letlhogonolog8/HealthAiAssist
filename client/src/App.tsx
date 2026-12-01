@@ -55,7 +55,7 @@ function Router({ user, onLogin, onLogout }: { user: any; onLogin: (user: any) =
       {/* Public by design: the transferability table and panel provenance are
           statements about the system's limits, and hiding them behind a login
           would defeat the purpose. Consent and upload tabs still require a user. */}
-      <Route path="/genomics" component={() => <GenomicsPage user={user} />} />
+      <Route path="/genomics" component={() => <GenomicsPage user={user} onLoginSuccess={onLogin} />} />
       <Route path="/about" component={() => <About onLoginSuccess={onLogin} />} />
       {/* Public like /genomics, and for the same reason: which modalities have a
           model — and which do not — is a statement about the system's limits.

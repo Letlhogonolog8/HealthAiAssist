@@ -145,7 +145,8 @@ const MODEL_BACKED: ModelBackedDeclaration[] = [
   {
     id: 'lung-nodule-characterisation',
     name: 'Lung nodule characterisation',
-    input: 'One CT slice (DICOM or raster) with a nodule marked by a clinician',
+    // DICOM only: raster input is refused (inference/lung_nodule_service.py).
+    input: 'One CT slice (DICOM only; raster images are refused) with a nodule marked by a clinician',
     scanType: 'lung_nodule',
     servingStatus: 'VALIDATION',
     phase: 'P1a',

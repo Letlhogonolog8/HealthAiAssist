@@ -1536,12 +1536,13 @@ export default function AdminDashboard({ user, section = 'overview', hideLocalTa
 
           {/* Analytics Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* AI Detection Accuracy */}
+            {/* Served-model performance. Not "detection": no detector exists; the
+                served models classify or characterise what they are given. */}
             <Card className="shadow-lg border-2 border-slate-300">
               <CardHeader className="bg-slate-200 border-b border-slate-300">
                 <CardTitle className="flex items-center gap-2">
                   <Brain className="w-5 h-5 text-purple-700" />
-                  <span className="text-slate-900">AI Detection Accuracy</span>
+                  <span className="text-slate-900">Served Model Performance</span>
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-6 bg-white">

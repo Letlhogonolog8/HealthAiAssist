@@ -224,7 +224,9 @@ export const MODEL_REGISTRY: Record<string, ModelRegistryEntry> = {
       'Screening triage of a single dermoscopic or clinical lesion image, to prioritise ' +
       'clinician review. Not a diagnosis.',
     evaluation: {
-      dataset: 'dataset/dataset/data/test (360 benign / 300 malignant), held out from training',
+      dataset:
+        'Held-out test split, 660 images (360 benign / 300 malignant), never used ' +
+        'in training or model selection',
       balancedAccuracy: 0.8636,
       sensitivity: 0.9133,
       specificity: 0.8139,

@@ -89,7 +89,13 @@ def check_run(train_set: ds.SampleSet, val_set: ds.SampleSet, device: str) -> No
     if train_set.kind != val_set.kind:
         reasons.append("training and validation sets are of different kinds (%s, %s)"
                        % (train_set.kind, val_set.kind))
-    if train_set.kind == ds.KIND_LIDC or val_set.kind == ds.KIND_LIDC:
+    # Fail closed: only the synthetic test artifact, marked as such, is exempt.
+    # Until 2026-10-02 this read `kind == KIND_LIDC`, so a set labelled
+    # anything else ("LIDC", "nlst", None) skipped the decisions and the CUDA
+    # requirement.
+    real_data = not all(s.kind == ds.KIND_SYNTHETIC and (s.report or {}).get("label") == ds.SYNTHETIC_LABEL
+                        for s in (train_set, val_set))
+    if real_data:
         # Checked here as well as in scripts/train_lung_detector.py, so that
         # calling the trainer from Python is not a way round the decisions.
         from training import authorisation
@@ -98,9 +104,9 @@ def check_run(train_set: ds.SampleSet, val_set: ds.SampleSet, device: str) -> No
             authorisation.require_authorisation()
         except authorisation.NotAuthorised as exc:
             reasons.append("not authorised: %s" % exc)
-    if train_set.kind == ds.KIND_LIDC and not str(device).startswith("cuda"):
+    if real_data and not str(device).startswith("cuda"):
         reasons.append(
-            "LIDC training requires a CUDA device; got %r. The detector is not trained on CPU "
+            "Training on real data requires a CUDA device; got %r. The detector is not trained on CPU "
             "and there is no fallback." % device
         )
     if len(train_set) == 0 or train_set.positives == 0 or train_set.negatives == 0:
