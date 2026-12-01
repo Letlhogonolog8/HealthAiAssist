@@ -1,233 +1,173 @@
+/**
+ * Reports on the scans of the patients in this doctor's care.
+ *
+ * What this replaced:
+ *   - An "Approve" button on every pending scan that marked it completed with
+ *     no findings and no reviewer, taking it out of the radiology queue unread
+ *     (the route is gone; see server/routes.ts).
+ *   - A list cut at three rows, with a "View All" button that did nothing.
+ *   - The model's stored sentence shown as the "findings".
+ *   - A list that only ever held scans whose doctor_id was this doctor, which
+ *     almost nothing writes, so it was nearly always empty.
+ *
+ * The doctor reads here; the radiologist signs off in the reading queue.
+ */
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { useToast } from '@/hooks/use-toast';
-import { 
-  FileText, 
-  AlertTriangle, 
-  CheckCircle, 
-  Clock,
-  User,
-  Brain,
-  Download,
-  Eye,
-  TrendingUp
-} from 'lucide-react';
+import { CheckCircle2, Clock, FileText, RefreshCw } from 'lucide-react';
+import { EmptyState } from './portal/stat-tile';
+import PatientTimeline from './patient-timeline';
 
-interface Report {
+interface ReportRow {
   id: number;
-  patientName: string;
-  scanType: string;
-  submittedAt: string;
-  status: 'pending' | 'reviewed' | 'completed';
-  priority: 'low' | 'medium' | 'high' | 'urgent';
-  findings?: string;
-  radiologist?: string;
-  aiConfidence?: string;
+  patientId: number;
+  patientName: string | null;
+  scanType: string | null;
+  submittedAt: string | null;
+  status: 'completed' | 'pending';
+  priority: 'urgent' | 'high' | 'medium' | 'low';
+  preAnalysis: string;
+  modelVersion: string | null;
+  reviewedAt: string | null;
+  radiologist: string | null;
+  findings: string | null;
+  recommendations: string | null;
+  aiAgreement: 'agree' | 'disagree' | 'no_ai_result' | null;
+  aiDisagreementReason: string | null;
+  clinicianTriageLevel: string | null;
 }
 
-export default function DoctorReports({ user }: { user: any }) {
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
+const SCAN_NAME: Record<string, string> = { skin: 'Skin lesion', lung: 'Chest imaging', lung_nodule: 'Lung nodule (CT)' };
+const PRIORITY_LABEL: Record<string, string> = { urgent: 'Urgent', high: 'Priority', medium: 'Indeterminate', low: 'Routine' };
+const PRIORITY_CLASS: Record<string, string> = {
+  urgent: 'bg-rose-600 text-white border-rose-600',
+  high: 'bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-950/50 dark:text-rose-200 dark:border-rose-800/60',
+  medium: 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800/60',
+  low: 'bg-muted text-muted-foreground border-border',
+};
+const fmt = (iso: string | null) => {
+  if (!iso) return 'Date not recorded';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? 'Date not recorded' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+};
 
-
-
-  const { data: reports = [], isLoading: reportsLoading, error: reportsError } = useQuery<Report[]>({
+export default function DoctorReports(_props: { user?: any }) {
+  const [filter, setFilter] = useState<'all' | 'pending' | 'completed'>('all');
+  const [timelineFor, setTimelineFor] = useState<{ id: number; name: string } | null>(null);
+  const { data, isLoading, isError, refetch, isFetching } = useQuery<ReportRow[]>({
     queryKey: ['/api/doctor/reports'],
     queryFn: async () => {
-      const response = await fetch('/api/doctor/reports', {
-        credentials: 'include'
-      });
-      if (!response.ok) {
-        throw new Error('Failed to fetch reports');
-      }
-      return response.json();
+      const res = await fetch('/api/doctor/reports', { credentials: 'include' });
+      if (!res.ok) throw new Error(`Reports could not be loaded (${res.status})`);
+      return res.json();
     },
-    retry: 1,
-    refetchInterval: 30000
+    refetchInterval: 30000,
   });
 
-  // Use real data only
-  const displayReports = reports;
-
-  const approveReportMutation = useMutation({
-    mutationFn: async ({ reportId }: { reportId: number }) => {
-      const response = await fetch(`/api/doctor/reports/${reportId}/approve`, {
-        method: 'POST',
-        credentials: 'include'
-      });
-      if (!response.ok) throw new Error('Failed to approve report');
-      return response.json();
-    },
-    onSuccess: () => {
-      toast({
-        title: "Report Approved",
-        description: "The report has been approved successfully.",
-      });
-      queryClient.invalidateQueries({ queryKey: ['/api/doctor/reports'] });
-    }
-  });
-
-  const getPriorityColor = (priority: string) => {
-    switch (priority) {
-      case 'urgent': return 'text-red-500';
-      case 'high': return 'text-orange-500';
-      case 'medium': return 'text-yellow-500';
-      case 'low': return 'text-green-500';
-      default: return 'text-muted-foreground';
-    }
-  };
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'pending': return 'bg-muted/60 text-foreground border-border';
-      case 'reviewed': return 'bg-muted/60 text-foreground border-border';
-      case 'completed': return 'bg-muted/60 text-foreground border-border';
-      default: return 'bg-muted text-foreground border-border';
-    }
-  };
+  const rows = (data ?? []).filter((r) => filter === 'all' || r.status === filter);
+  const pending = (data ?? []).filter((r) => r.status === 'pending').length;
+  const done = (data ?? []).length - pending;
 
   return (
-    <div className="space-y-6">
-      {/* Reports Summary */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card className="bg-card border-border">
-          <CardContent className="p-4 text-center">
-            <div className="text-2xl font-bold text-foreground">{displayReports.length}</div>
-            <div className="text-sm text-muted-foreground">Total Reports</div>
-          </CardContent>
-        </Card>
-        <Card className="bg-card border-border">
-          <CardContent className="p-4 text-center">
-            <div className="text-2xl font-bold text-foreground">
-              {displayReports.filter(r => r.status === 'pending').length}
-            </div>
-            <div className="text-sm text-muted-foreground">Pending Review</div>
-          </CardContent>
-        </Card>
-        <Card className="bg-card border-border">
-          <CardContent className="p-4 text-center">
-            <div className="text-2xl font-bold text-foreground">
-              {displayReports.filter(r => r.status === 'completed').length}
-            </div>
-            <div className="text-sm text-muted-foreground">Completed</div>
-          </CardContent>
-        </Card>
-        <Card className="bg-card border-border">
-          <CardContent className="p-4 text-center">
-            <div className="text-2xl font-bold text-red-400">
-              {displayReports.filter(r => r.priority === 'urgent' || r.priority === 'high').length}
-            </div>
-            <div className="text-sm text-muted-foreground">High Priority</div>
-          </CardContent>
-        </Card>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        {([
+          ['all', `All (${data?.length ?? 0})`],
+          ['pending', `With radiology (${pending})`],
+          ['completed', `Reported (${done})`],
+        ] as const).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={filter === value}
+            onClick={() => setFilter(value)}
+            className={`rounded-full border px-3 py-1 text-sm transition-colors ${
+              filter === value ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card text-muted-foreground hover:bg-muted'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+        <Button variant="outline" size="sm" className="ml-auto" onClick={() => refetch()} disabled={isFetching} aria-label="Refresh reports">
+          <RefreshCw className="h-4 w-4" />
+        </Button>
       </div>
 
-      {/* Reports List */}
-      <Card className="bg-card border-border">
-        <CardHeader>
-          <CardTitle className="flex items-center justify-between text-foreground">
-            <div className="flex items-center gap-2">
-              <FileText className="w-5 h-5" />
-              Medical Reports
-            </div>
-            <Badge variant="outline" className="text-blue-400 border-blue-400">
-              {displayReports.length} reports
-            </Badge>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {reportsError && (
-            <div className="mb-4 p-3 bg-red-900/20 border border-red-600 rounded-lg">
-              <div className="flex items-center gap-2 text-red-400">
-                <AlertTriangle className="w-4 h-4" />
-                <span className="text-sm font-medium">Error Loading Reports</span>
-              </div>
-              <p className="text-xs text-red-300 mt-1">Unable to fetch reports from server</p>
-            </div>
-          )}
-          {reportsLoading ? (
-            <div className="space-y-4">
-              {[1,2,3].map(i => (
-                <div key={i} className="h-32 bg-muted rounded-lg animate-pulse"></div>
-              ))}
-            </div>
-          ) : displayReports.length === 0 ? (
-            <div className="text-center py-12">
-              <FileText className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
-              <p className="text-muted-foreground font-medium mb-2">No reports available</p>
-              <p className="text-muted-foreground text-sm">Reports will appear here when patients submit scans</p>
-            </div>
-          ) : (
-            <div>
-              <div className="space-y-2">
-                {displayReports.slice(0, 3).map((report) => (
-                  <div key={report.id} className="p-3 bg-muted border border-border rounded-lg">
-                    <div className="flex justify-between items-center">
-                      <div className="flex-1">
-                        <p className="font-medium text-foreground text-sm">{report.patientName}</p>
-                        <p className="text-xs text-muted-foreground">{report.scanType} • {new Date(report.submittedAt).toLocaleDateString()}</p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge className={`text-xs px-2 py-1 ${
-                          report.priority === 'urgent' ? 'bg-red-100 text-red-800' :
-                          report.priority === 'high' ? 'bg-yellow-100 text-yellow-800' :
-                          'bg-blue-100 text-blue-800'
-                        }`}>
-                          {report.priority?.toUpperCase()}
-                        </Badge>
-                        {report.status === 'pending' && (
-                          <Button 
-                            size="sm" 
-                            onClick={() => approveReportMutation.mutate({ reportId: report.id })}
-                            disabled={approveReportMutation.isPending}
-                            className="text-xs px-2 py-1 h-6"
-                          >
-                            <CheckCircle className="w-3 h-3 mr-1" />
-                            Approve
-                          </Button>
-                        )}
-                      </div>
-                    </div>
+      {isLoading ? (
+        <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-24 animate-pulse rounded-xl border border-border bg-card" />)}</div>
+      ) : isError ? (
+        <div role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-5 text-sm text-amber-900 dark:text-amber-200">
+          Reports could not be loaded. An empty list here would not mean there are none.
+        </div>
+      ) : rows.length === 0 ? (
+        <section className="rounded-xl border border-border bg-card">
+          <EmptyState icon={FileText} title={data?.length ? 'Nothing in this view' : 'No reports yet'}>
+            {data?.length
+              ? 'Choose another filter above.'
+              : 'Scans for the patients in your care appear here, first while radiology reads them and then with the report.'}
+          </EmptyState>
+        </section>
+      ) : (
+        <ul className="space-y-3">
+          {rows.map((r) => (
+            <li key={r.id} className="rounded-xl border border-border bg-card p-5">
+              <div className="flex flex-wrap items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-medium text-foreground">{r.patientName ?? `Patient ${r.patientId}`}</h3>
+                    <span className="text-sm text-muted-foreground">{SCAN_NAME[r.scanType ?? ''] ?? r.scanType}</span>
+                    <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${PRIORITY_CLASS[r.priority]}`}>
+                      {PRIORITY_LABEL[r.priority]}
+                    </span>
+                    {r.status === 'pending' ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                        <Clock className="h-3 w-3" /> With radiology
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs text-foreground">
+                        <CheckCircle2 className="h-3 w-3 text-primary" /> Reported {fmt(r.reviewedAt)}{r.radiologist ? ` by ${r.radiologist}` : ''}
+                      </span>
+                    )}
                   </div>
-                ))}
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Uploaded {fmt(r.submittedAt)} · Pre-analysis: {r.preAnalysis}
+                    {r.modelVersion && <span className="ml-1 text-xs">({r.modelVersion})</span>}
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => setTimelineFor({ id: r.patientId, name: r.patientName ?? `Patient ${r.patientId}` })}>
+                  Timeline
+                </Button>
               </div>
-              
-              {displayReports.length > 3 && (
-                <div className="mt-4 pt-3 border-t border-border">
-                  <Button 
-                    variant="outline" 
-                    size="sm" 
-                    className="w-full text-muted-foreground border-border hover:bg-muted"
-                  >
-                    View All {displayReports.length} Reports
-                  </Button>
+
+              {r.status === 'completed' && (
+                <div className="mt-4 space-y-2">
+                  {r.aiAgreement === 'disagree' && (
+                    <p className="text-xs">
+                      <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-200">
+                        Radiologist disagreed with the model
+                      </span>
+                      {r.aiDisagreementReason && <span className="ml-2 text-muted-foreground">{r.aiDisagreementReason}</span>}
+                    </p>
+                  )}
+                  <dl className="grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-lg bg-muted/60 p-3">
+                      <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Findings</dt>
+                      <dd className="mt-1 text-sm text-foreground">{r.findings ?? 'No findings were written.'}</dd>
+                    </div>
+                    <div className="rounded-lg bg-muted/60 p-3">
+                      <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Recommendation</dt>
+                      <dd className="mt-1 text-sm text-foreground">{r.recommendations ?? 'No recommendation was written.'}</dd>
+                    </div>
+                  </dl>
                 </div>
               )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            </li>
+          ))}
+        </ul>
+      )}
 
-      {/* Quick Actions */}
-      {/*
-        A "Quick Actions" card with four buttons stood here — Generate Report,
-        Bulk Approve, Flag Critical, View Analytics. None of them had an onClick.
-        They were four decorative rectangles on a clinical screen, and two of
-        them named actions with real consequences: "Bulk Approve" implies signing
-        off a batch of findings, "Flag Critical" implies escalating one.
-
-        They also rendered light-grey-on-white: variant="outline" resolves to
-        bg-background, which is white under the light theme, and the class set
-        text-slate-300 on top of it.
-
-        Approving a report is already possible, one at a time, from the row it
-        belongs to — which is where a decision about a specific patient's scan
-        should be made. Nothing here is replaced with a batch equivalent, because
-        signing off findings in bulk is not a shortcut worth building.
-      */}
+      <PatientTimeline patient={timelineFor} onClose={() => setTimelineFor(null)} />
     </div>
   );
 }

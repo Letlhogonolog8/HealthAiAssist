@@ -45,6 +45,7 @@ export type AccessBasis =
   | 'administrator'
   | 'appointment'
   | 'scan_assignment'
+  | 'reading_queue'
   | 'assigned'
   | 'break_glass'
   | 'none';
@@ -93,6 +94,37 @@ async function hasScanAssignment(clinicianId: number, patientId: number): Promis
           eq(medicalScans.radiologistId, clinicianId),
           eq(medicalScans.doctorId, clinicianId)
         )
+      )
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+/**
+ * Does the patient have a scan waiting in the shared reading queue?
+ *
+ * The derivation had no case for the queue. A scan is assigned to a
+ * radiologist (radiologist_id) only when they sign it off, so until then the
+ * radiologist reading it had no relationship with the patient at all: in
+ * shadow mode every image and explanation they opened from the queue was
+ * logged as a would-be refusal (30 events in production, all radiologists on
+ * /api/scans/:id/explanation), and enforcement would have stopped the reading
+ * queue working entirely.
+ *
+ * A radiology worklist is shared by design: whoever is on reads the next
+ * scan. So a radiologist may open a patient while that patient has a scan
+ * awaiting review, and no longer once it has been reported, at which point
+ * the reporting radiologist keeps access through scan_assignment. Doctors are
+ * not covered by this: their access comes from appointments and assignment.
+ */
+async function hasScanAwaitingReview(patientId: number): Promise<boolean> {
+  const rows = await (db as any)
+    .select({ id: medicalScans.id })
+    .from(medicalScans)
+    .where(
+      and(
+        eq(medicalScans.patientId, patientId),
+        sql`${medicalScans.status} is distinct from 'completed'`
       )
     )
     .limit(1);
@@ -153,6 +185,9 @@ export async function evaluateAccess(
   }
   if (await hasScanAssignment(actorId, patientId)) {
     return { allowed: true, basis: 'scan_assignment' };
+  }
+  if (actorRole === 'radiologist' && (await hasScanAwaitingReview(patientId))) {
+    return { allowed: true, basis: 'reading_queue' };
   }
 
   const grant = await hasExplicitGrant(actorId, patientId);

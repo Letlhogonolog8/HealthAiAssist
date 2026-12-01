@@ -43,8 +43,11 @@ interface AppointmentSchedulerProps {
 }
 
 export default function AppointmentScheduler({ user, onClose }: AppointmentSchedulerProps) {
-  const [step, setStep] = useState(1);
-  const [selectedRole, setSelectedRole] = useState<'doctor' | 'radiologist' | ''>('');
+  // Starts at choosing a doctor. A first step offered "Doctor" or
+  // "Radiologist", but radiologists keep no diary here (they read scans), so a
+  // booking with one landed where nobody saw it. The server now refuses it.
+  const [step, setStep] = useState(2);
+  const [selectedRole, setSelectedRole] = useState<'doctor' | 'radiologist' | ''>('doctor');
   const [selectedProfessional, setSelectedProfessional] = useState<MedicalProfessional | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date>();
   const [selectedTime, setSelectedTime] = useState('');
@@ -113,8 +116,8 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
       });
       
       // Reset form
-      setStep(1);
-      setSelectedRole('');
+      setStep(2);
+      setSelectedRole('doctor');
       setSelectedProfessional(null);
       setSelectedDate(undefined);
       setSelectedTime('');
@@ -330,18 +333,18 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
       <Card>
         <CardContent className="p-6">
           <div className="flex items-center justify-between mb-6">
-            {[1, 2, 3, 4].map((stepNum) => (
+            {[2, 3, 4].map((stepNum) => (
               <div key={stepNum} className="flex items-center">
                 <div className={`w-10 h-10 rounded-full flex items-center justify-center font-semibold ${
-                  step >= stepNum 
-                    ? 'bg-muted text-foreground' 
+                  step >= stepNum
+                    ? 'bg-primary text-primary-foreground'
                     : 'bg-muted text-muted-foreground'
                 }`}>
-                  {step > stepNum ? <CheckCircle className="w-5 h-5" /> : stepNum}
+                  {step > stepNum ? <CheckCircle className="w-5 h-5" /> : stepNum - 1}
                 </div>
                 {stepNum < 4 && (
                   <div className={`w-16 h-1 mx-2 ${
-                    step > stepNum ? 'bg-muted' : 'bg-muted'
+                    step > stepNum ? 'bg-primary' : 'bg-muted'
                   }`} />
                 )}
               </div>
@@ -350,9 +353,8 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
           
           <div className="text-center">
             <p className="text-sm text-muted-foreground">
-              Step {step} of 4: {
-                step === 1 ? 'Select Professional Type' :
-                step === 2 ? 'Choose Professional' :
+              Step {step - 1} of 3: {
+                step === 2 ? 'Choose a doctor' :
                 step === 3 ? 'Select Date & Time' :
                 'Appointment Details'
               }
@@ -360,68 +362,6 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
           </div>
         </CardContent>
       </Card>
-
-      {/* Step 1: Select Professional Type */}
-      {step === 1 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <User className="w-5 h-5" />
-              Select Professional Type
-            </CardTitle>
-            <CardDescription>
-              Choose the type of medical professional you'd like to see
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Card 
-                className={`cursor-pointer transition-all hover:shadow-md ${
-                  selectedRole === 'doctor' 
-                    ? 'ring-2 ring-slate-600 bg-muted/50' 
-                    : 'hover:bg-muted/50'
-                }`}
-                onClick={() => setSelectedRole('doctor')}
-              >
-                <CardContent className="p-6 text-center">
-                  <Stethoscope className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
-                  <h3 className="text-lg font-semibold mb-2">Doctor</h3>
-                  <p className="text-sm text-muted-foreground">
-                    General consultations, follow-ups, and medical evaluations
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card 
-                className={`cursor-pointer transition-all hover:shadow-md ${
-                  selectedRole === 'radiologist' 
-                    ? 'ring-2 ring-slate-600 bg-muted/50' 
-                    : 'hover:bg-muted/50'
-                }`}
-                onClick={() => setSelectedRole('radiologist')}
-              >
-                <CardContent className="p-6 text-center">
-                  <UserCheck className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
-                  <h3 className="text-lg font-semibold mb-2">Radiologist</h3>
-                  <p className="text-sm text-muted-foreground">
-                    Medical imaging, scan reviews, and diagnostic consultations
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
-
-            <div className="flex justify-end pt-4">
-              <Button 
-                onClick={() => setStep(2)}
-                disabled={!selectedRole}
-                className="bg-muted hover:bg-muted"
-              >
-                Next: Choose Professional
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
       {/* Step 2: Choose Professional */}
       {step === 2 && (
@@ -466,16 +406,7 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
                             <p className="text-xs text-muted-foreground capitalize">{professional.role}</p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <Badge 
-                            className={professional.available 
-                              ? 'bg-muted/60 text-foreground border-border' 
-                              : 'bg-muted/60 text-red-800 border-border'
-                            }
-                          >
-                            {professional.available ? 'Available' : 'Busy'}
-                          </Badge>
-                        </div>
+                        {/* An Available/Busy badge stood here. The server sends no availability flag, so every doctor read Busy. Free times are on the next step. */}
                       </div>
                     </CardContent>
                   </Card>
@@ -489,16 +420,12 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
             )}
 
             <div className="flex justify-between pt-4">
-              <Button 
-                variant="outline"
-                onClick={() => setStep(1)}
-              >
-                Back
-              </Button>
+              {/* First step now: there is nothing to go back to. */}
+              <span />
               <Button 
                 onClick={() => setStep(3)}
                 disabled={!selectedProfessional}
-                className="bg-muted hover:bg-muted"
+                
               >
                 Next: Select Date & Time
               </Button>
@@ -566,7 +493,7 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
                             size="sm"
                             onClick={() => setSelectedTime(slot.time)}
                             disabled={!slot.available}
-                            className={selectedTime === slot.time ? "bg-muted hover:bg-muted" : ""}
+                            aria-pressed={selectedTime === slot.time}
                           >
                             {slot.time}
                           </Button>
@@ -602,7 +529,7 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
               <Button 
                 onClick={() => setStep(4)}
                 disabled={!selectedDate || !selectedTime}
-                className="bg-muted hover:bg-muted"
+                
               >
                 Next: Appointment Details
               </Button>
@@ -701,7 +628,7 @@ export default function AppointmentScheduler({ user, onClose }: AppointmentSched
               <Button 
                 onClick={handleSubmit}
                 disabled={!appointmentType || !reason || isSubmitting}
-                className="bg-muted hover:bg-muted"
+                
               >
                 {isSubmitting ? (
                   <>

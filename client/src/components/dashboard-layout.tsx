@@ -202,7 +202,7 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
           { id: 'patients', label: 'Patients', icon: Users,
             description: 'Patients in your care.' },
           { id: 'reports', label: 'Reports', icon: FileText,
-            description: 'Scans waiting for your report, and reports you have signed.' },
+            description: 'Scans for the patients in your care: while radiology reads them, then with the radiologist’s report.' },
           { id: 'appointments', label: 'Appointments', icon: Calendar,
             description: 'Your diary.' },
           { id: 'schedule', label: 'Book an appointment', icon: Clock,
@@ -627,73 +627,26 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
             {config.tabs.includes("appointments") && user.role === 'doctor' && (
               <TabsContent value="appointments">
                 <div className="space-y-6">
-                  <Card className="bg-card border-border">
-                    <CardHeader>
-                      <CardTitle className="text-foreground flex items-center gap-2">
-                        <Calendar className="w-5 h-5" />
-                        Appointment Management
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                        {/* Schedule New Appointment */}
-                        <Card className="bg-muted border-border">
-                          <CardHeader>
-                            <CardTitle className="text-foreground text-lg">Schedule New Appointment</CardTitle>
-                          </CardHeader>
-                          <CardContent>
-                            <p className="text-muted-foreground mb-4">Create appointments for your patients</p>
-                            <Button 
-                              className="w-full"
-                              onClick={() => setActiveTab('schedule')}
-                            >
-                              <Calendar className="w-4 h-4 mr-2" />
-                              Schedule Appointment
-                            </Button>
-                          </CardContent>
-                        </Card>
-                        
-                        {/*
-                          These four were 6 / 3 / 2 / 1 — literals, on a
-                          clinician's own appointments tab. A doctor with an
-                          empty diary was shown six appointments today, three of
-                          them already completed.
+                  {/* Was an "Appointment Management" card holding a second card with
+                      a booking button and a list of counts in four colours,
+                      one of them "Scans awaiting your report", which is
+                      radiology's work, not the doctor's. */}
+                  <div className="flex flex-wrap items-end gap-4">
+                    <div className="grid flex-1 grid-cols-1 gap-4 sm:grid-cols-3">
+                      {[
+                        { label: 'Today', key: 'todaysAppointments' },
+                        { label: 'Upcoming', key: 'upcomingAppointments' },
+                        { label: 'Completed', key: 'appointmentsCompleted' },
+                      ].map((row) => (
+                        <StatTile key={row.key} label={row.label} icon={Calendar}
+                          value={formatStat(statsData ? statsData[row.key] : undefined)} loading={statsLoading} />
+                      ))}
+                    </div>
+                    <Button onClick={() => setActiveTab('schedule')}>
+                      <Calendar className="w-4 h-4 mr-2" /> Book an appointment
+                    </Button>
+                  </div>
 
-                          They come from /api/doctor/stats now, which counts
-                          them in the database and scopes them to the clinician
-                          asking. A figure that has not loaded renders as a dash
-                          rather than as zero: "0 appointments today" is a claim,
-                          "—" is not.
-                        */}
-                        <Card className="bg-muted border-border">
-                          <CardHeader>
-                            <CardTitle className="text-foreground text-lg">Your appointments</CardTitle>
-                          </CardHeader>
-                          <CardContent>
-                            <div className="space-y-3">
-                              {[
-                                { label: 'Today', key: 'todaysAppointments', tone: 'text-foreground' },
-                                { label: 'Upcoming', key: 'upcomingAppointments', tone: 'text-blue-400' },
-                                { label: 'Completed', key: 'appointmentsCompleted', tone: 'text-green-400' },
-                                { label: 'Scans awaiting your report', key: 'pendingReports', tone: 'text-yellow-400' },
-                              ].map((row) => {
-                                const value = statsData ? statsData[row.key] : undefined;
-                                return (
-                                  <div key={row.key} className="flex justify-between">
-                                    <span className="text-muted-foreground">{row.label}</span>
-                                    <span className={`${row.tone} font-medium tabular-nums`}>
-                                      {value ?? '—'}
-                                    </span>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </CardContent>
-                        </Card>
-                      </div>
-                    </CardContent>
-                  </Card>
-                  
                   {/* Appointment List */}
                   <div className="bg-card border border-border rounded-lg">
                     <DoctorAppointmentSection user={user} />

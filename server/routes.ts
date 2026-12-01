@@ -3202,46 +3202,65 @@ export async function registerRoutes(app: Express): Promise<Server> {
    * and "abnormal", which makes queue ordering depend on how a finding happened
    * to be worded. It now reads triage_level and priority, which are columns.
    */
+  /**
+   * One scan as a doctor's report row.
+   *
+   * The model's call is worded by preAnalysisLabel, never as "... detected";
+   * `findings` is what the reviewing clinician wrote, and is null until they
+   * have. The old rows put the stored model sentence under "findings".
+   */
+  const doctorReportRow = (scan: any, radiologists: Map<number, string>) => {
+    const risk = (scan.triageLevel ?? '').toLowerCase();
+    const reviewed = scan.status === 'completed';
+    return {
+      id: scan.id,
+      patientId: scan.patientId,
+      patientName: scan.patientName,
+      scanType: scan.scanType || null,
+      submittedAt: scan.createdAt,
+      status: reviewed ? 'completed' : 'pending',
+      priority: risk === 'critical' ? 'urgent' : risk === 'high' ? 'high' : risk === 'medium' ? 'medium' : 'low',
+      triageLevel: scan.triageLevel ?? null,
+      preAnalysis: preAnalysisLabel(scan),
+      modelVersion: scan.modelVersion ?? null,
+      reviewedAt: reviewed ? scan.reviewedAt ?? null : null,
+      radiologist: scan.radiologistId ? radiologists.get(scan.radiologistId) ?? null : null,
+      findings: reviewed ? scan.findings || null : null,
+      recommendations: reviewed ? scan.recommendations || null : null,
+      aiAgreement: scan.aiAgreement ?? null,
+      aiDisagreementReason: scan.aiDisagreementReason ?? null,
+      clinicianTriageLevel: scan.clinicianTriageLevel ?? null,
+      hasImage: Boolean(scan.imagePath),
+    };
+  };
+
+  /**
+   * Scans for the patients in this doctor's care: the same panel as
+   * /api/doctor/patients (appointments, or a scan assigned to them).
+   *
+   * /api/doctor/reports filtered on medical_scans.doctor_id, which almost
+   * nothing writes, so the page was empty; /api/doctor/reports/pending was not
+   * scoped at all and returned every pending scan in the system, with its model
+   * result, to every doctor.
+   */
+  const doctorPanelScans = async (doctorId: number, onlyPending: boolean) => {
+    const panel = await storage.listDoctorPatients(doctorId);
+    const scans = await storage.listScansWithPatient({
+      patientIds: panel.map((p: any) => p.id),
+      ...(onlyPending ? { statusNot: 'completed' } : {}),
+      limit: 200,
+    });
+    const radiologists = new Map<number, string>();
+    for (const id of Array.from(new Set(scans.map((s: any) => s.radiologistId).filter(Boolean))) as number[]) {
+      const clinician = await storage.getUser(id);
+      if (clinician) radiologists.set(id, clinician.fullName || clinician.username);
+    }
+    return scans.map((scan: any) => doctorReportRow(scan, radiologists));
+  };
+
   app.get("/api/doctor/reports/pending", auditLog('READ_PENDING_REPORTS'), requireAuth, requireMedicalAccess, async (req, res) => {
     try {
-      // One indexed query with the patient joined on, bounded, instead of every
-      // scan and every user read into the process on each eight-second poll.
-      const scans = await storage.listScansWithPatient({ limit: 200 });
-      const pending = scans.filter(
-        scan => scan.result && scan.result !== 'Processing' && scan.status !== 'completed'
-      );
-
-      const radiologistIds = Array.from(
-        new Set(pending.map(scan => scan.radiologistId).filter((id): id is number => !!id))
-      );
-      const radiologists = new Map<number, string>();
-      for (const id of radiologistIds) {
-        const clinician = await storage.getUser(id);
-        if (clinician) radiologists.set(id, clinician.fullName || clinician.username);
-      }
-
-      const reports = pending.map(scan => {
-        const risk = (scan.triageLevel ?? '').toLowerCase();
-        return {
-          id: scan.id,
-          patientName: scan.patientName,
-          scanType: scan.scanType || null,
-          submittedAt: scan.createdAt,
-          priority:
-            risk === 'critical' ? 'urgent' : risk === 'high' ? 'high' : scan.priority ?? 'medium',
-          // The clinician who actually holds this scan, or null. Never a name.
-          radiologist: scan.radiologistId ? radiologists.get(scan.radiologistId) ?? null : null,
-          findings: scan.result,
-          triageLevel: scan.triageLevel ?? null,
-          status: scan.status || 'pending',
-          // Null when the scan recorded no confidence, so the UI can say so.
-          aiConfidence: scan.aiConfidence || null,
-          modelVersion: scan.modelVersion ?? null,
-          requiresReview: true
-        };
-      });
-
-      res.json(reports);
+      res.json(await doctorPanelScans((req.session as any).user.id, true));
     } catch (error) {
       console.error("Error fetching pending reports:", error);
       res.status(500).json({ error: "Failed to fetch pending reports" });
@@ -3275,40 +3294,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Approve report endpoint
-  app.post("/api/doctor/reports/:id/approve", requireAuth, requireMedicalAccess, async (req, res) => {
-    try {
-      const reportId = parseInt(req.params.id);
-      const { notes } = req.body;
-      
-      if (isNaN(reportId)) {
-        return res.status(400).json({ error: "Invalid report ID" });
-      }
-      
-      // Update scan status to completed
-      const updatedScan = await storage.updateScan(reportId, {
-        status: 'completed',
-        notes: notes || 'Report approved by doctor',
-        reviewedAt: new Date()
-      });
-      
-      if (!updatedScan) {
-        return res.status(404).json({ error: "Report not found" });
-      }
-      
-      res.json({
-        success: true,
-        message: "Report approved successfully",
-        report: updatedScan
-      });
-    } catch (error) {
-      console.error("Error approving report:", error);
-      res.status(500).json({ error: "Failed to approve report" });
-    }
-  });
+  /*
+   * POST /api/doctor/reports/:id/approve was removed on 2026-12-01. It set any
+   * scan (any id, any patient, no care check, no audit) to 'completed' with no
+   * findings, no reviewer and no assessment of the model, so one click took an
+   * unread scan out of the radiology queue and the patient was then told it had
+   * been reviewed. Sign-off is POST /api/radiologist/scans/:id/report, which
+   * requires findings, a recommendation and the reviewer's view of the model.
+   */
 
   // Review report endpoint
-  app.get("/api/doctor/reports/:id", auditLog('READ_REPORT'), requireAuth, requireMedicalAccess, async (req, res) => {
+  app.get("/api/doctor/reports/:id", auditLog('READ_REPORT'), requireAuth, requireMedicalAccess,
+    // The id is a scan's; the patient is resolved from the row, as on the
+    // image route. Without this any clinician could read any scan by id.
+    requireCareRelationship(async (req) => {
+      const scanId = parseInt(req.params.id, 10);
+      if (!Number.isInteger(scanId)) return null;
+      return (await storage.getScanById(scanId))?.patientId ?? null;
+    }),
+    async (req, res) => {
     try {
       const reportId = parseInt(req.params.id);
       
@@ -3572,13 +3576,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
       let medicalProfessional;
       if (Number.isInteger(requestedDoctorId)) {
         const candidate = await storage.getUser(requestedDoctorId);
-        if (candidate && ['doctor', 'radiologist'].includes(candidate.role)) {
+        // Doctors only. A radiologist was accepted, but radiologists have no
+        // diary in this platform (they read scans), so the booking landed
+        // where nobody would see it, and the appointment then counted as a
+        // care relationship, granting that radiologist the patient's record.
+        if (candidate && candidate.role === 'doctor') {
           medicalProfessional = candidate;
         }
       } else if (doctorName) {
         // Filtered and projected in the database. This read every user row —
         // password hashes and live reset tokens included — to match one name.
-        const directory = await storage.listDirectory(['doctor', 'radiologist']);
+        const directory = await storage.listDirectory(['doctor']);
         const match = directory.find(user => user.fullName === doctorName);
         if (match) medicalProfessional = await storage.getUser(match.id);
       }
@@ -5608,58 +5616,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
 
 
-  // Doctor reports endpoint
   app.get("/api/doctor/reports", auditLog('READ_REPORT_LIST'), requireAuth, requireMedicalAccess, async (req, res) => {
     try {
-      /**
-       * This clinician's reports.
-       *
-       * The query was unscoped — every scan in the database, for any patient,
-       * returned to any doctor or radiologist who opened the Reports tab. The
-       * patient panel had the same defect and was fixed; this endpoint was
-       * missed, and it carries the finding text as well as the name.
-       */
-      const doctorId = (req.session as any).user.id;
-      const scans = await storage.listScansWithPatient({ doctorId, limit: 200 });
-
-      const reports = scans.map(scan => {
-        /**
-         * Clinical risk, not the workflow column.
-         *
-         * `priority` defaults to 'medium' in the schema and nothing sets it, so
-         * every report displayed MEDIUM and the "High Priority" counter above
-         * the list read 0 — including for a scan whose triage_level was 'high'.
-         * The pending-reports endpoint was already reading triage_level; this one
-         * still trusted a column nobody writes.
-         */
-        const risk = (scan.triageLevel ?? '').toLowerCase();
-        const priority =
-          risk === 'critical' ? 'urgent'
-          : risk === 'high' ? 'high'
-          : risk === 'medium' ? 'medium'
-          : scan.priority ?? 'low';
-
-        return {
-          id: scan.id,
-          patientName: scan.patientName,
-          scanType: scan.scanType || null,
-          submittedAt: scan.createdAt,
-          // The stored workflow status, verbatim. This compared `status` against
-          // 'Processing' — a value that only ever appears in `result` — so the
-          // branch never matched and every report was labelled 'completed'.
-          status: scan.status ?? 'pending',
-          priority,
-          triageLevel: scan.triageLevel ?? null,
-          findings: scan.result,
-          // Was the literal 'Dr. Johnson' on every row.
-          radiologistId: scan.radiologistId,
-          // Was `|| '85%'`, which invented a confidence for any scan that had
-          // none, including ones no model ever ran on.
-          aiConfidence: scan.aiConfidence ?? null
-        };
-      });
-
-      res.json(reports);
+      res.json(await doctorPanelScans((req.session as any).user.id, false));
     } catch (error) {
       console.error("Error fetching doctor reports:", error);
       res.status(500).json({ error: "Failed to fetch reports" });

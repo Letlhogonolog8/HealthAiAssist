@@ -96,6 +96,8 @@ interface Report {
   aiConfidence?: string | null;
   triageLevel?: string | null;
   modelVersion?: string | null;
+  /** The model's call, worded for what it is (server preAnalysisLabel). */
+  preAnalysis?: string;
 }
 
 /**
@@ -371,33 +373,8 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
     },
   });
 
-  // Report approval mutation
-  const approveReportMutation = useMutation({
-    mutationFn: async ({ reportId, notes }: { reportId: number; notes?: string }) => {
-      const response = await fetch(`/api/doctor/reports/${reportId}/approve`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes }),
-      });
-      if (!response.ok) throw new Error('Failed to approve report');
-      return response.json();
-    },
-    onSuccess: () => {
-      toast({
-        title: "Report Approved",
-        description: "The report has been approved successfully.",
-      });
-      queryClient.invalidateQueries({ queryKey: ['/api/doctor/reports/pending'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/doctor/stats'] });
-    },
-    onError: (error) => {
-      toast({
-        title: "Error",
-        description: error.message || "Failed to approve report",
-        variant: "destructive",
-      });
-    },
-  });
+  // The report "approval" mutation is gone with its route: it marked any
+  // scan completed with no findings and no reviewer.
 
   const handleAppointmentAction = (action: 'accept' | 'decline' | 'complete' | 'delete') => {
     if (selectedAppointment) {
@@ -498,11 +475,11 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
     { label: 'Patients in your care', value: stats?.activePatients, icon: Users, to: 'patients' },
     { label: "Today's appointments", value: stats?.todaysAppointments, icon: Calendar, to: 'appointments',
       hint: stats?.upcomingAppointments != null ? `${stats.upcomingAppointments} upcoming` : undefined },
-    { label: 'Reports to write', value: stats?.pendingReports, icon: FileText, to: 'reports',
+    { label: 'Scans with radiology', value: stats?.pendingReports, icon: FileText, to: 'reports',
       tone: (stats?.pendingReports ?? 0) > 0 ? 'attention' : undefined },
-    { label: 'Critical cases', value: stats?.criticalCases, icon: AlertTriangle, to: 'reports',
+    { label: 'Flagged for priority', value: stats?.criticalCases, icon: AlertTriangle, to: 'reports',
       tone: (stats?.criticalCases ?? 0) > 0 ? 'critical' : undefined,
-      hint: (stats?.criticalCases ?? 0) > 0 ? 'Need your attention' : undefined },
+      hint: (stats?.criticalCases ?? 0) > 0 ? 'Not yet reported by radiology' : undefined },
   ];
 
   return (
@@ -568,7 +545,7 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
         <div className="mt-6 space-y-6">
             <div className="flex flex-wrap gap-2.5">
               <Button onClick={() => setActiveTab?.('reports')}>
-                <FileText className="mr-2 h-4 w-4" /> Write reports
+                <FileText className="mr-2 h-4 w-4" /> View reports
               </Button>
               <Button variant="outline" onClick={() => { setActiveTab?.('patients'); onSectionChange?.('patients'); }}>
                 <Users className="mr-2 h-4 w-4" /> My patients
@@ -694,84 +671,52 @@ export default function DoctorPortal({ user, setActiveTab, onSectionChange }: { 
                 </CardContent>
               </Card>
 
-              {/* Recent Patient Scans */}
+              {/* Waiting with radiology, for this doctor's patients. This card
+                  was a hard-coded "No recent scans available" that loaded
+                  nothing, whatever the patients' records held. */}
               <Card className="bg-card border-border shadow-sm">
                 <CardHeader>
-                  <CardTitle className="flex items-center text-foreground">
-                    <Activity className="w-5 h-5 mr-2 text-blue-400" />
-                    Recent Patient Scans
+                  <CardTitle className="flex items-center justify-between text-foreground">
+                    <span className="flex items-center">
+                      <Activity className="w-5 h-5 mr-2 text-muted-foreground" />
+                      With radiology
+                    </span>
+                    {reports.length > 0 && (
+                      <Button variant="ghost" size="sm" onClick={() => setActiveTab?.('reports')}>
+                        All reports
+                      </Button>
+                    )}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="text-center py-12">
-                    <Activity className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-                    <p className="text-muted-foreground">No recent scans available</p>
-                  </div>
+                  {reportsError ? (
+                    <p className="text-sm text-amber-700 dark:text-amber-300">
+                      Could not be loaded. This is not an empty list.
+                    </p>
+                  ) : reports.length === 0 ? (
+                    <div className="text-center py-12">
+                      <Activity className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
+                      <p className="text-muted-foreground">No scans for your patients are waiting with radiology</p>
+                    </div>
+                  ) : (
+                    <ul className="divide-y divide-border">
+                      {reports.slice(0, 5).map((report) => (
+                        <li key={report.id} className="flex items-center justify-between gap-3 py-2.5">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-foreground">{report.patientName}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {report.scanType} · {new Date(report.submittedAt).toLocaleDateString()} · {report.preAnalysis ?? 'Awaiting review'}
+                            </p>
+                          </div>
+                          <span className="shrink-0 text-xs text-muted-foreground">With radiology</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </CardContent>
               </Card>
             </div>
             
-            {/* Pending Reports Section */}
-            {reports.length > 0 && (
-              <Card className="bg-card border-border shadow-sm mt-6">
-                <CardHeader>
-                  <CardTitle className="flex items-center justify-between text-foreground">
-                    <div className="flex items-center">
-                      <FileText className="w-5 h-5 mr-2 text-blue-400" />
-                      Pending Reports for Review
-                    </div>
-                    <Badge variant="outline" className="text-yellow-400 border-yellow-400">
-                      {reports.length} pending
-                    </Badge>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-2">
-                    {reports.slice(0, 3).map((report) => (
-                      <div key={report.id} className="p-3 bg-muted rounded-lg border border-border">
-                        <div className="flex justify-between items-center">
-                          <div className="flex-1">
-                            <p className="font-medium text-foreground text-sm">{report.patientName}</p>
-                            <p className="text-xs text-muted-foreground">{report.scanType} • {new Date(report.submittedAt).toLocaleDateString()}</p>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <Badge className={`text-xs px-2 py-1 ${
-                              report.priority === 'urgent' ? 'bg-red-100 text-red-800' :
-                              report.priority === 'high' ? 'bg-yellow-100 text-yellow-800' :
-                              'bg-blue-100 text-blue-800'
-                            }`}>
-                              {report.priority?.toUpperCase()}
-                            </Badge>
-                            <Button 
-                              size="sm" 
-                              onClick={() => approveReportMutation.mutate({ reportId: report.id })}
-                              disabled={approveReportMutation.isPending}
-                              className="text-xs px-2 py-1 h-6"
-                            >
-                              <CheckCircle className="w-3 h-3 mr-1" />
-                              Approve
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  
-                  {reports.length > 3 && (
-                    <div className="mt-4 pt-3 border-t border-border">
-                      <Button 
-                        variant="outline" 
-                        size="sm" 
-                        className="w-full text-muted-foreground border-border hover:bg-muted"
-                        onClick={() => setActiveTab?.('reports')}
-                      >
-                        View All {reports.length} Reports
-                      </Button>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            )}
         </div>
 
         {/* Patient Management Section */}

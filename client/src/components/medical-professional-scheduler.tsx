@@ -209,9 +209,6 @@ export default function MedicalProfessionalScheduler({ user, onAppointmentBooked
                           <p className="text-sm text-muted-foreground">{doctor.specialty}</p>
                         </div>
                       </div>
-                      <Badge variant={doctor.available ? "default" : "secondary"}>
-                        {doctor.available ? "Available" : "Busy"}
-                      </Badge>
                     </CardContent>
                   </Card>
                 ))}
@@ -238,9 +235,6 @@ export default function MedicalProfessionalScheduler({ user, onAppointmentBooked
                           <p className="text-sm text-muted-foreground">{radiologist.specialty}</p>
                         </div>
                       </div>
-                      <Badge variant={radiologist.available ? "default" : "secondary"} className="bg-purple-100 text-purple-800">
-                        {radiologist.available ? "Available" : "Busy"}
-                      </Badge>
                     </CardContent>
                   </Card>
                 ))}
