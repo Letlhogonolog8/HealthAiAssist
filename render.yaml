@@ -11,7 +11,7 @@
 services:
   - type: web
     name: healthai-assistant
-    env: node
+    runtime: node
     plan: starter
 
     # --legacy-peer-deps matches CI and the Railway build. This dependency tree
@@ -38,7 +38,7 @@ services:
       # at its edge and forwards x-forwarded-proto, so the in-process redirect
       # works correctly here.
       - key: HTTPS_ONLY
-        value: true
+        value: "true"
 
       # Signs session cookies. Must be at least 64 characters.
       #
@@ -200,7 +200,7 @@ services:
   # this out only after measuring queue depth at /healthz.
   - type: pserv
     name: healthai-inference
-    env: python
+    runtime: python
     plan: standard
     # Three steps, in this order:
     #   1. fetch the weights and verify each SHA-256 (fails the build on a
@@ -238,4 +238,4 @@ services:
       - key: DICOM_UID_SALT
         sync: false
       - key: INFERENCE_MAX_QUEUE_DEPTH
-        value: 16
+        value: "16"
