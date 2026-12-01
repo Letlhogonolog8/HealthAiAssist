@@ -189,14 +189,14 @@ export const AnalysisResultsDisplay: React.FC<AnalysisResultsProps> = ({ analysi
         </Card>
       </div>
 
-      {/* Enhanced Cancer Type Assessment */}
+      {/* Model pre-analysis (was "Cancer Type Assessment") */}
       <Card className="border-0 shadow-xl bg-gradient-to-br from-orange-50 to-amber-50">
         <CardHeader className="bg-gradient-to-r from-orange-500 to-amber-500 text-white rounded-t-lg">
           <CardTitle className="flex items-center gap-3 text-xl">
             <div className="p-2 bg-white bg-opacity-20 rounded-lg">
               <Stethoscope className="w-6 h-6" />
             </div>
-            Cancer Type Assessment
+            Model pre-analysis
           </CardTitle>
         </CardHeader>
         <CardContent className="p-6">
@@ -261,7 +261,7 @@ export const AnalysisResultsDisplay: React.FC<AnalysisResultsProps> = ({ analysi
                 <div className="flex items-start gap-3">
                   <Stethoscope className="w-6 h-6 text-purple-500 flex-shrink-0 mt-0.5" />
                   <div>
-                    <h5 className="font-bold text-purple-800 mb-2">Cancer Type Analysis</h5>
+                    <h5 className="font-bold text-foreground mb-2">What this means</h5>
                     <p className="text-foreground font-medium leading-relaxed">{analysisData.cancerType}</p>
                   </div>
                 </div>

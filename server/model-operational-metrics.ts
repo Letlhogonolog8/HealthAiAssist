@@ -45,7 +45,7 @@ export async function operationalMetrics(scanType: string): Promise<ModalityOper
     const { pool } = await import('./db');
     const { rows } = await pool.query(
       `SELECT count(*)::int AS total,
-              avg(nullif(replace(ai_confidence, '%', ''), '')::numeric) AS avg_confidence_pct,
+              avg((CASE WHEN replace(ai_confidence, '%', '') ~ '^[0-9]+([.][0-9]+)?$' THEN replace(ai_confidence, '%', '')::numeric END)) AS avg_confidence_pct,
               avg(processing_time_ms)::numeric AS avg_processing_ms
          FROM medical_scans
         WHERE scan_type = $1

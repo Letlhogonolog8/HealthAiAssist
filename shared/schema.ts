@@ -83,6 +83,16 @@ export const medicalScans = pgTable("medical_scans", {
    */
   modelVersion: text("model_version"),
   /**
+   * The clinician's assessment of the AI pre-analysis, written with the report:
+   * 'agree' | 'disagree' | 'no_ai_result' (no model ran, nothing to agree
+   * with). CHECK constraints live in migrations/clinician-review.sql.
+   */
+  aiAgreement: text("ai_agreement"),
+  /** Why the clinician disagreed. Required when aiAgreement is 'disagree'. */
+  aiDisagreementReason: text("ai_disagreement_reason"),
+  /** The clinician's own priority when it overrides the model's triageLevel. */
+  clinicianTriageLevel: text("clinician_triage_level"),
+  /**
    * The model's binary call, stored as a boolean rather than inferred later.
    *
    * Production performance is a comparison between what the model said and what

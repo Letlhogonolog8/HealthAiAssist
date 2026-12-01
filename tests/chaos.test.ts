@@ -199,7 +199,7 @@ describe('the model cannot be loaded', { timeout: TIMEOUT }, () => {
       const pool = db();
       try {
         const { rows } = await pool.query(
-          'SELECT status, predicted_positive, ai_confidence FROM medical_scans WHERE id = $1',
+          'SELECT status, predicted_positive, ai_confidence, image_path FROM medical_scans WHERE id = $1',
           [res.json.scanId]
         );
         assert.equal(rows.length, 1, 'the scan row was not written');
@@ -207,8 +207,13 @@ describe('the model cannot be loaded', { timeout: TIMEOUT }, () => {
         // The two columns production performance is computed from must stay
         // empty, or a failed scan enters the confusion matrix as a real call.
         assert.equal(rows[0].predicted_positive, null, 'a scan nothing analysed must not carry a model call');
-        assert.notEqual(rows[0].ai_confidence, null);
+        // No confidence at all. This used to be the string 'N/A', which also
+        // broke every statistics query that averages the column.
+        assert.equal(rows[0].ai_confidence, null, 'an unanalysed scan carries no confidence');
         assert.doesNotMatch(String(rows[0].ai_confidence), /^\d/, 'no numeric confidence for an unanalysed scan');
+        // Queued for a human with the image a human needs. It was stored
+        // without one, so the reviewer had nothing to look at.
+        assert.ok(rows[0].image_path, 'the image was not stored for the reviewer');
       } finally {
         await pool.end();
       }

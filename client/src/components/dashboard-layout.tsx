@@ -32,7 +32,7 @@ import SecuritySettingsDialog from "./security-settings-dialog";
 import OfflineScanQueue from "./offline-scan-queue";
 import ModelPerformancePanel from "./model-performance-panel";
 const GoogleAIScanner = lazy(() => import("./google-ai-scanner"));
-const PatientPortalFinal = lazy(() => import("./patient-portal-final"));
+const PatientResults = lazy(() => import("./patient-results"));
 import AppointmentScheduler from "./appointment-scheduler";
 import SimpleAppointmentBooking from "./simple-appointment-booking";
 
@@ -461,7 +461,7 @@ export default function DashboardLayout({ user, onLogout }: DashboardLayoutProps
 
               {config.tabs.includes("results") && (
                 <TabsContent value="results">
-                  <PatientPortalFinal user={user} onNavigate={setActiveTab} />
+                  <PatientResults onNavigate={setActiveTab} />
                 </TabsContent>
               )}
 
